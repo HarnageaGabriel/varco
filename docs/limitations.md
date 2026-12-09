@@ -167,7 +167,9 @@ subdomains the wildcard covers are not.
 
 **No request bodies.** A probe writes the method, the request target, `Host`,
 the planned headers, a `User-Agent: varco` line when the plan carries none, a
-`Connection: close` line and a closing empty line - there is no body
+`Connection: close` line - or `Connection: Upgrade` together with the planned
+`Upgrade` line when the case probes an upgrade - and a closing empty line;
+there is no body
 ([`internal/probe/probe.go`](../internal/probe/probe.go), `buildRequest`), and
 the only planned methods are `GET`, `HEAD` and `OPTIONS`
 ([`internal/plan/generate.go`](../internal/plan/generate.go), the `Method*`
@@ -398,9 +400,13 @@ record; each item names the reason it is outside varco's reach.
 5. **Load, latency, throughput, connection reuse and upstream health under
    traffic.** No timing is compared and load testing is out of scope
    ([README](../README.md)).
-6. **WebSocket, streaming and long-lived responses.** A probe reads one
-   response and closes the connection
-   ([`internal/probe/probe.go`](../internal/probe/probe.go)).
+6. **WebSocket, streaming and long-lived responses.** A probe can send an
+   upgrade handshake and capture a `101 Switching Protocols` from the response
+   headers only, then close the connection without reading a body or sending a
+   frame ([ADR 0014](adr/0014-http-upgrade-probes.md);
+   [`internal/probe/probe.go`](../internal/probe/probe.go), `capture`). It does
+   not speak WebSocket, so the streamed, long-lived response that follows the
+   upgrade is never observed.
 7. **Every annotation in the `VAR-PLAN-0001` list** - timeouts and body size
    (`proxy-*`), `upstream-vhost`, `backend-protocol`, `ssl-passthrough`,
    snippets, `custom-headers`, source-range allow and deny lists, canary
