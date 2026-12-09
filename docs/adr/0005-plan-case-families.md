@@ -29,7 +29,9 @@ than by guesswork:
 - `base`, `trailing-slash`, `subpath`, `prefix-boundary`, `case-flip`,
   `dot-segments`, `double-slash` for path matching (blog behaviors 1, 2, 3, 4, 5);
 - `http-redirect` for the HTTP to HTTPS redirect (TLS or `ssl-redirect`);
-- `cors-preflight` for `enable-cors`;
+- `cors-preflight` for `enable-cors`, plus `cors-actual` so the
+  `Access-Control-Allow-*` headers of the actual request are compared too, not
+  only the preflight;
 - `rewrite` for `rewrite-target`, replacing `base` and `subpath` on that Ingress;
 - `app-root` and `redirect-annotation` for the redirect annotations;
 - `default-backend` for the plan-level unknown host (`varco-unknown.invalid`,

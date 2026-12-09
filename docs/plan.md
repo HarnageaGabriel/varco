@@ -102,6 +102,7 @@ Each family isolates one behavior so a difference can be attributed to it.
 | `double-slash` | `//` + path | repeated slashes are normalized or answered with `301` (behavior 5) |
 | `http-redirect` | plain HTTP, same path | a host with TLS, or with `ssl-redirect`/`force-ssl-redirect` set true, answers HTTP with a redirect; an explicit false on a TLS host suppresses it |
 | `cors-preflight` | `OPTIONS` with `Origin: https://varco.invalid` and `Access-Control-Request-Method: GET` | `enable-cors` answers preflight (plus `Access-Control-Request-Headers` when `cors-allow-headers` is set) |
+| `cors-actual` | `GET` with `Origin: https://varco.invalid` on the same path as the preflight | `enable-cors` must add `Access-Control-Allow-*` headers to the actual request too, not only the preflight |
 | `rewrite` | the `base` and `subpath` requests | `rewrite-target` rewrites the upstream path (behavior 3) |
 | `app-root` | `GET /` | the `app-root` annotation redirects `/` to the application root |
 | `redirect-annotation` | `GET path` | `permanent-redirect` and `temporal-redirect` answer with a redirect; the expected code comes from `permanent-redirect-code`/`temporal-redirect-code` (default 301/302) and is recorded in the note |

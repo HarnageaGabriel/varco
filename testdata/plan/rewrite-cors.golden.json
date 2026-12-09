@@ -59,6 +59,29 @@
       "note": "use-regex or rewrite-target makes matching case-insensitive (blog behaviors 1 to 3); pathType ImplementationSpecific is treated as a Prefix-like match; path \"/catalog(/|$)(.*)\" is a regex and is sampled as \"/catalog/varco-probe\"; rewrite-target rewrites the upstream path (blog behavior 3); rewrite-target capture groups enable regex matching for the whole host"
     },
     {
+      "id": "bfd57a1185e3",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/cart",
+      "headers": [
+        {
+          "name": "Origin",
+          "values": [
+            "https://varco.invalid"
+          ]
+        }
+      ],
+      "family": "cors-actual",
+      "source": {
+        "ingress": "shop/catalog",
+        "rule": 0,
+        "path": 1,
+        "annotation": "nginx.ingress.kubernetes.io/enable-cors"
+      },
+      "note": "enable-cors adds Access-Control-Allow-* headers to the actual request, not only the preflight; rewrite-target rewrites the upstream path (blog behavior 3); rewrite-target capture groups enable regex matching for the whole host"
+    },
+    {
       "id": "1298fa4bd267",
       "host": "shop.example.com",
       "scheme": "http",
@@ -216,6 +239,29 @@
         "path": 1
       },
       "note": "with use-regex the path is matched as a prefix regex, so /api may match /apivarco (blog behavior 1); rewrite-target rewrites the upstream path (blog behavior 3); rewrite-target capture groups enable regex matching for the whole host"
+    },
+    {
+      "id": "9a384361ba88",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/catalog/varco-probe",
+      "headers": [
+        {
+          "name": "Origin",
+          "values": [
+            "https://varco.invalid"
+          ]
+        }
+      ],
+      "family": "cors-actual",
+      "source": {
+        "ingress": "shop/catalog",
+        "rule": 0,
+        "path": 0,
+        "annotation": "nginx.ingress.kubernetes.io/enable-cors"
+      },
+      "note": "enable-cors adds Access-Control-Allow-* headers to the actual request, not only the preflight; pathType ImplementationSpecific is treated as a Prefix-like match; path \"/catalog(/|$)(.*)\" is a regex and is sampled as \"/catalog/varco-probe\"; rewrite-target rewrites the upstream path (blog behavior 3); rewrite-target capture groups enable regex matching for the whole host"
     },
     {
       "id": "6ea7882c84c9",

@@ -38,6 +38,7 @@ func TestGenericProfileExcludesNginxFamiliesAndFindings(t *testing.T) {
 		FamilyRewrite:            true,
 		FamilyAppRoot:            true,
 		FamilyCORSPreflight:      true,
+		FamilyCORSActual:         true,
 		FamilyRedirectAnnotation: true,
 	}
 	allowed := map[string]bool{
