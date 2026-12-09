@@ -16,6 +16,7 @@ date each ADR was first recorded in the repository.
 | [0009](0009-planned-host-override.md) | Planned Host header override | Accepted | 2026-10-20 | Let host-variant cases safely control the request Host header. |
 | [0010](0010-input-limits-and-plan-validation.md) | Input limits and plan validation | Accepted | 2026-10-20 | Bound and validate manifests, plans, exceptions, and generated case data. |
 | [0011](0011-terminal-output-safety.md) | Terminal output safety | Accepted | 2026-10-20 | Escape unsafe remote and operator-controlled bytes before terminal output. |
+| [0012](0012-response-comparison-surface.md) | Response header comparison surface | Accepted | 2026-12-09 | Compare `Vary` and `Cache-Control` by default; keep `etag`, `expires` and `content-type` out. |
 | [0014](0014-http-upgrade-probes.md) | HTTP upgrade probes | Accepted | 2026-12-09 | Send an upgrade handshake and capture a 101 from headers only, without reading a body or sending frames. |
 
 To propose a new decision, follow [ADR 0001](0001-record-architecture-decisions.md):
