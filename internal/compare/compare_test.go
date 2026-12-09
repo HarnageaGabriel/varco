@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HarnageaGabriel/varco/internal/diag"
 	"github.com/HarnageaGabriel/varco/internal/result"
 )
 
@@ -38,6 +39,41 @@ func TestResults(t *testing.T) {
 			}
 			if len(got) != 0 && got[0].Field != test.wantField {
 				t.Fatalf("field = %q, want %q", got[0].Field, test.wantField)
+			}
+		})
+	}
+}
+
+// Source: GitHub issue #108. A dropped or changed Vary/Cache-Control header is
+// a cache regression, so both are compared like the security headers.
+func TestResultsCacheHeaders(t *testing.T) {
+	with := func(name string, values ...string) result.Result {
+		return result.Result{StatusCode: 200, Headers: []result.Header{{Name: name, Values: values}}}
+	}
+	absent := result.Result{StatusCode: 200}
+	tests := []struct {
+		name     string
+		old, new result.Result
+		field    string
+		diffs    int
+	}{
+		{"vary equal", with("Vary", "Origin"), with("Vary", "Origin"), "", 0},
+		{"vary differs", with("Vary", "Origin"), with("Vary", "Accept-Encoding"), "header.vary", 1},
+		{"vary absent vs present", absent, with("Vary", "Origin"), "header.vary", 1},
+		{"vary present vs absent", with("Vary", "Origin"), absent, "header.vary", 1},
+		{"cache-control equal", with("Cache-Control", "public, max-age=60"), with("Cache-Control", "public, max-age=60"), "", 0},
+		{"cache-control differs", with("Cache-Control", "public, max-age=60"), with("Cache-Control", "no-store"), "header.cache-control", 1},
+		{"cache-control absent vs present", absent, with("Cache-Control", "no-store"), "header.cache-control", 1},
+		{"cache-control present vs absent", with("Cache-Control", "no-store"), absent, "header.cache-control", 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := Results("/", test.old, test.new, nil, BodyPolicyNone)
+			if len(got) != test.diffs {
+				t.Fatalf("Results() = %#v", got)
+			}
+			if test.diffs == 1 && (got[0].Field != test.field || got[0].Code != diag.CodeCompareHeader) {
+				t.Fatalf("got[0] = %#v", got[0])
 			}
 		})
 	}

@@ -181,8 +181,9 @@ TLS client offers exactly one protocol, `http/1.1`
 `NextProtos`). The negotiated ALPN and cipher suite are captured
 ([`internal/result/result.go`](../internal/result/result.go)) but the
 comparator never reads them: it compares the status, `Location`, the
-`Set-Cookie` attributes, a fixed list of security and CORS headers, the TLS
-version, the certificate fields and the body hash
+`Set-Cookie` attributes, a fixed list of security, CORS and cache headers
+(`Vary` and `Cache-Control` included), the TLS version, the certificate fields
+and the body hash
 ([`internal/compare/compare.go`](../internal/compare/compare.go), `Results`).
 "TLS version range and ALPN probes" are still open for contributors in the
 [README](../README.md) roadmap.
@@ -257,8 +258,9 @@ same name collapse into one
 `equalCookieSets`).
 
 Beyond that, the comparator only looks at a fixed set of fields. The status,
-`Location`, the `Set-Cookie` attributes, a fixed list of security and CORS
-response headers, the TLS version, the certificate fields and the body hash
+`Location`, the `Set-Cookie` attributes, a fixed list of security, CORS and
+cache response headers (`Vary` and `Cache-Control` included), the TLS version,
+the certificate fields and the body hash
 are compared; the volatile headers `Date`, `Server`, `Via` and `X-Request-Id`
 are left out, and the report lists them under `ignored_fields`
 ([`internal/compare/compare.go`](../internal/compare/compare.go),

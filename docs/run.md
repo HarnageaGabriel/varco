@@ -195,6 +195,18 @@ The full comparator field set is `status`, `header.location`,
 trailer headers as `Trailer:<Name>`, `tls.version`, `certificate.<field>`
 (`subject`, `issuer`, `not_after`, `fingerprint`, `dns_sans`) and `body`.
 
+The compared response headers are `access-control-allow-credentials`,
+`access-control-allow-headers`, `access-control-allow-methods`,
+`access-control-allow-origin`, `access-control-expose-headers`,
+`access-control-max-age`, `cache-control`, `content-encoding`,
+`content-security-policy`, `cross-origin-embedder-policy`,
+`cross-origin-opener-policy`, `cross-origin-resource-policy`,
+`permissions-policy`, `referrer-policy`, `strict-transport-security`, `vary`,
+`x-content-type-options` and `x-frame-options`. Each is reported as
+`header.<name>` under `VAR-CMP-0003`, so `match.field: header:Vary` and
+`match.field: header:Cache-Control` accept those differences
+([ADR 0012](adr/0012-response-comparison-surface.md)).
+
 ## Report
 
 `--format json` writes a versioned `RunReport` with ordered fields:
