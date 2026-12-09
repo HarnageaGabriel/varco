@@ -4,6 +4,22 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-25
+
+Report and reproducibility release. The run report now carries the plan warnings and records the provenance of a run, and the release workflow itself rebuilds the tag to verify reproducibility. All report changes are additive.
+
+### Added
+
+- Add an additive `run` object to the run report (table and JSON) recording the provenance of a run: the tool version and commit, `started_at`, `plan_sha256`, `profile`, `repeat`, `body_policy`, `max_requests` and `rate`. The table gains `TOOL` and `PLAN` lines.
+- Add the plan warnings to the run report: an additive `warnings` in the table and JSON output.
+- Add a Reproducibility job to the release workflow that rebuilds the tag and compares the linux/amd64 archive.
+- Bump `go.yaml.in/yaml/v3` to 3.0.6, with its license notices.
+
+### Fixed
+
+- `scripts/verify-reproducible.sh` accepts archive paths with a colon, and reports a Go toolchain mismatch with exit 2 and both Go versions, distinct from exit 1 (a real difference).
+- `scripts/update-release-docs.sh` leaves paragraphs marked `<!-- keep-version -->` untouched.
+
 ## [0.1.2] - 2026-10-28
 
 Hardening release. It makes plan generation independent of input order, closes the remaining ways remote or plan-supplied text could reach the terminal, and ships reproducible release binaries. Output change to note: the case ids of the `head` family and of some `host-variant` cases changed (see Fixed).
@@ -85,7 +101,8 @@ The first pre-alpha release of varco; command output formats, JSON schemas and f
 - Harden `varco diff` request handling: request targets are sent verbatim (no re-escaping of `%2F`, `?`, `//`), probes ignore proxies, do not decompress, accept TLS 1.0+, hash the whole body, and refuse CR/LF/control bytes, invalid header names/values, `Host`/`Content-Length`/`Transfer-Encoding`/`Trailer`/`Connection` headers and more credential headers (`X-Api-Key`, `X-Auth-Token`, `Private-Token`, `Api-Key`).
 - Harden `varco diff` response probing: cap header blocks at 64 KiB, skip up to eight informational responses, capture trailers, default non-positive probe timeouts to 10 seconds, and cap body hashing at a configurable 256 MiB default. SNI now defaults without the Host port and rejects port-bearing values; invalid paths are redacted in errors, and cancellation takes precedence over probe failures.
 
-[Unreleased]: https://github.com/HarnageaGabriel/varco/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/HarnageaGabriel/varco/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/HarnageaGabriel/varco/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/HarnageaGabriel/varco/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/HarnageaGabriel/varco/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/HarnageaGabriel/varco/releases/tag/v0.1.0
