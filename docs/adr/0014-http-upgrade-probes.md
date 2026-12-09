@@ -17,7 +17,10 @@ and `ForbiddenHeader` refused a caller-supplied `Connection` header
 so an upgrade handshake could never be sent. `readResponse` already accepted
 `101 Switching Protocols`
 ([`internal/probe/probe.go`](../../internal/probe/probe.go), `readResponse`),
-but the body read in `capture` would block on the connection a 101 leaves open.
+but `capture` had no explicit rule for it: the body read only returned because
+net/http gives 1xx responses a `NoBody`. Skipping that read for a 101 is
+defensive and makes the no-body, no-frame, close-at-once contract explicit in
+varco's own code instead of relying on that net/http detail.
 
 ## Decision
 

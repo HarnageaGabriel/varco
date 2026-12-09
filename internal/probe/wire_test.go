@@ -112,7 +112,7 @@ func TestDoUpgradeCapturesSwitchingProtocols(t *testing.T) {
 		t.Fatal(err)
 	}
 	requestLine := make(chan string, 1)
-	connectionHeader := make(chan string, 1)
+	connectionLines := make(chan []string, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -124,15 +124,17 @@ func TestDoUpgradeCapturesSwitchingProtocols(t *testing.T) {
 		reader := bufio.NewReader(conn)
 		first, _ := reader.ReadString('\n')
 		requestLine <- first
+		var connections []string
 		for {
 			line, readErr := reader.ReadString('\n')
 			if readErr != nil || line == "\r\n" {
 				break
 			}
 			if strings.HasPrefix(strings.ToLower(line), "connection:") {
-				connectionHeader <- line
+				connections = append(connections, line)
 			}
 		}
+		connectionLines <- connections
 		_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: abc\r\n\r\n")
 		// Stay open and send no frame: the probe must not wait for a body.
 		_, _ = io.Copy(io.Discard, conn)
@@ -165,8 +167,8 @@ func TestDoUpgradeCapturesSwitchingProtocols(t *testing.T) {
 	if line := <-requestLine; line != "GET /ws HTTP/1.1\r\n" {
 		t.Fatalf("request line = %q", line)
 	}
-	if line := <-connectionHeader; line != "Connection: Upgrade\r\n" {
-		t.Fatalf("Connection header = %q", line)
+	if connections := <-connectionLines; len(connections) != 1 || connections[0] != "Connection: Upgrade\r\n" {
+		t.Fatalf("Connection headers = %q", connections)
 	}
 }
 
@@ -192,6 +194,9 @@ func TestDoUpgradeRequestWithout101ReadsBody(t *testing.T) {
 }
 
 func TestDoRejectsNonUpgradeConnection(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer server.Close()
 	tests := []struct {
 		name    string
 		headers []result.Header
@@ -200,16 +205,28 @@ func TestDoRejectsNonUpgradeConnection(t *testing.T) {
 		{"close", []result.Header{{Name: "Connection", Values: []string{"close"}}}},
 		{"two values", []result.Header{{Name: "Connection", Values: []string{"Upgrade", "keep-alive"}}}},
 		{"upgrade without Upgrade header", []result.Header{{Name: "Connection", Values: []string{"Upgrade"}}}},
+		{"upgrade with injected frame", []result.Header{{Name: "Connection", Values: []string{"Upgrade\r\nX: y"}}}},
+		{"duplicate upgrade values", []result.Header{{Name: "Connection", Values: []string{"Upgrade", "Upgrade"}}}},
+		{"comma list", []result.Header{{Name: "Connection", Values: []string{"upgrade, close"}}}},
+		{"leading space", []result.Header{{Name: "Connection", Values: []string{" Upgrade"}}}},
+		{"upgrade header injected", []result.Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{"websocket\r\nX: y"}},
+		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			request := Request{Endpoint: endpointOf(t, "127.0.0.1:1"), Scheme: "http", Host: "h", Method: "GET", Path: "/", Headers: test.headers, Timeout: time.Second}
+			request := base(t, server, "http")
+			request.Headers = test.headers
 			_, err := Do(context.Background(), request)
 			var de *diag.Error
 			if !errors.As(err, &de) || de.Diagnostic.Code != diag.CodeInvalidFlag {
 				t.Fatalf("err = %v", err)
 			}
 		})
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("server was hit %d times by rejected requests", hits.Load())
 	}
 }
 
