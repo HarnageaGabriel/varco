@@ -13,7 +13,8 @@ const (
 	rewriteSource     = "https://github.com/kubernetes-sigs/ingress2gateway/blob/main/pkg/i2gw/providers/ingressnginx/README.md"
 	redirectSource    = "https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/configmap/"
 	defaultBackSource = "https://kubernetes.github.io/ingress-nginx/user-guide/cli-arguments/"
-	corsSource        = "https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/"
+	annotationsSource = "https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/"
+	corsSource        = annotationsSource
 )
 
 type rule struct {
@@ -94,6 +95,28 @@ var rules = []rule{
 		matches: func(family string, evaluation model.Evaluation) bool {
 			return family == "http-redirect" && hasDifference(evaluation, func(field, _ string) bool {
 				return field == "status"
+			})
+		},
+	},
+	{
+		id:      "nginx-redirect-annotation",
+		summary: "permanent-redirect and temporal-redirect answer with a redirect (301 or 302) that the translated configuration does not reproduce.",
+		fix:     "Add an explicit RequestRedirect filter with the same status code and location.",
+		source:  annotationsSource,
+		matches: func(family string, evaluation model.Evaluation) bool {
+			return family == "redirect-annotation" && hasDifference(evaluation, func(field, oldValue string) bool {
+				return field == "header.location" || (field == "status" && (oldValue == "301" || oldValue == "302"))
+			})
+		},
+	},
+	{
+		id:      "nginx-app-root",
+		summary: "app-root redirects the request to the application root path, which the translated configuration does not reproduce.",
+		fix:     "Add an explicit RequestRedirect filter for the app-root target.",
+		source:  annotationsSource,
+		matches: func(family string, evaluation model.Evaluation) bool {
+			return family == "app-root" && hasDifference(evaluation, func(field, _ string) bool {
+				return field == "header.location"
 			})
 		},
 	},

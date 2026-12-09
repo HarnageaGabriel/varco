@@ -65,6 +65,30 @@ func TestExplainRules(t *testing.T) {
 			wantID:      "nginx-http-redirect",
 		},
 		{
+			name:        "redirect annotation old 301",
+			family:      "redirect-annotation",
+			differences: []model.Difference{{Field: "status", Old: "301", New: "200"}},
+			wantID:      "nginx-redirect-annotation",
+		},
+		{
+			name:        "redirect annotation old 302",
+			family:      "redirect-annotation",
+			differences: []model.Difference{{Field: "status", Old: "302", New: "200"}},
+			wantID:      "nginx-redirect-annotation",
+		},
+		{
+			name:        "redirect annotation location",
+			family:      "redirect-annotation",
+			differences: []model.Difference{{Field: "header.location", Old: "/a", New: "/b"}},
+			wantID:      "nginx-redirect-annotation",
+		},
+		{
+			name:        "app root location",
+			family:      "app-root",
+			differences: []model.Difference{{Field: "header.location", Old: "/a", New: "/b"}},
+			wantID:      "nginx-app-root",
+		},
+		{
 			name:        "default backend status",
 			family:      "default-backend",
 			differences: []model.Difference{{Field: "status", Old: "404", New: "200"}},
@@ -136,6 +160,16 @@ func TestExplainNegativeCases(t *testing.T) {
 			evaluation: model.Evaluation{Outcome: model.OutcomeDifferent, Differences: []model.Difference{{Field: "status", Old: "302", New: "200"}}},
 			family:     "trailing-slash",
 		},
+		{
+			name:       "redirect annotation without redirect status or location",
+			evaluation: model.Evaluation{Outcome: model.OutcomeDifferent, Differences: []model.Difference{{Field: "status", Old: "200", New: "200"}}},
+			family:     "redirect-annotation",
+		},
+		{
+			name:       "app root without location difference",
+			evaluation: model.Evaluation{Outcome: model.OutcomeDifferent, Differences: []model.Difference{{Field: "status", Old: "200", New: "200"}}},
+			family:     "app-root",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -163,6 +197,8 @@ func TestRuleOrderIsStable(t *testing.T) {
 		"nginx-url-normalization",
 		"ingress2gateway-rewrite-target",
 		"nginx-http-redirect",
+		"nginx-redirect-annotation",
+		"nginx-app-root",
 		"nginx-default-backend",
 		"ingress-nginx-cors-defaults",
 	}
