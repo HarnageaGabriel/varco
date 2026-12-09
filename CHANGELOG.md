@@ -4,7 +4,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
-## [0.1.3] - 2026-11-25
+## [0.1.3] - 2026-12-09
 
 Report and reproducibility release. The run report now carries the plan warnings and records the provenance of a run, and the release workflow itself rebuilds the tag to verify reproducibility. All report changes are additive.
 
