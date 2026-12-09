@@ -275,6 +275,8 @@ rule ids, so a new rule must be added to that list:
 		"nginx-url-normalization",
 		"ingress2gateway-rewrite-target",
 		"nginx-http-redirect",
+		"nginx-redirect-annotation",
+		"nginx-app-root",
 		"nginx-default-backend",
 		"ingress-nginx-cors-defaults",
 	}

@@ -95,6 +95,18 @@ var ruleExamples = []ruleExample{
 		negative: []model.Difference{{Field: "body", Old: "old", New: "new"}},
 	},
 	{
+		id:       "nginx-redirect-annotation",
+		family:   "redirect-annotation",
+		positive: []model.Difference{{Field: "status", Old: "301", New: "200"}},
+		negative: []model.Difference{{Field: "body", Old: "old", New: "new"}},
+	},
+	{
+		id:       "nginx-app-root",
+		family:   "app-root",
+		positive: []model.Difference{{Field: "header.location", Old: "/a", New: "/b"}},
+		negative: []model.Difference{{Field: "status", Old: "200", New: "200"}},
+	},
+	{
 		id:       "nginx-default-backend",
 		family:   "default-backend",
 		positive: []model.Difference{{Field: "status", Old: "404", New: "200"}},
