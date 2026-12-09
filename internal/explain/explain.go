@@ -139,7 +139,7 @@ var rules = []rule{
 		fix:     "Configure the CORS filter explicitly with allowed origins, methods, headers and max-age.",
 		source:  corsSource,
 		matches: func(family string, evaluation model.Evaluation) bool {
-			return family == "cors-preflight" && hasDifference(evaluation, func(field, _ string) bool {
+			return (family == "cors-preflight" || family == "cors-actual") && hasDifference(evaluation, func(field, _ string) bool {
 				return strings.HasPrefix(field, "header.access-control-")
 			})
 		},

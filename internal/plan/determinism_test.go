@@ -837,9 +837,9 @@ func assertDuplicateShape(t *testing.T, corpus determinismCorpus, options plan.O
 // TestPlanSizeIsBoundedByThePathCount proves that the plan cannot grow without
 // bound, so a hostile manifest cannot explode it.
 //
-// The bound follows the case families of ADR 0005: at most 11 cases per path
+// The bound follows the case families of ADR 0005: at most 12 cases per path
 // (base or rewrite, trailing-slash, subpath, prefix-boundary, case-flip,
-// dot-segments, double-slash, cors-preflight, permanent-redirect,
+// dot-segments, double-slash, cors-preflight, cors-actual, permanent-redirect,
 // temporal-redirect and http-redirect), at most 5 per host (head, three
 // host-variant and unmatched-route), at most one per resource (app-root) and at
 // most two per plan (default-backend).
@@ -858,7 +858,7 @@ func TestPlanSizeIsBoundedByThePathCount(t *testing.T) {
 				for _, item := range result.Cases {
 					hosts[item.Host] = true
 				}
-				bound := 11*paths + 5*len(hosts) + len(corpus.resources) + 2
+				bound := 12*paths + 5*len(hosts) + len(corpus.resources) + 2
 				if len(result.Cases) > bound {
 					t.Fatalf("corpus %s profile %s planned %d cases, above the bound %d (%d paths, %d hosts, %d resources)", corpus.name, options.Profile, len(result.Cases), bound, paths, len(hosts), len(corpus.resources))
 				}
@@ -869,7 +869,7 @@ func TestPlanSizeIsBoundedByThePathCount(t *testing.T) {
 		counts := make(map[int]int)
 		for _, size := range []int{1, 2, 4, 8, 16, 32, 64, 128, 256} {
 			counts[size] = len(plan.Build(growthResource(size), plan.Options{}).Cases)
-			if bound := 11*size + 8; counts[size] > bound {
+			if bound := 12*size + 8; counts[size] > bound {
 				t.Fatalf("%d paths planned %d cases, above the bound %d", size, counts[size], bound)
 			}
 		}
@@ -882,7 +882,7 @@ func TestPlanSizeIsBoundedByThePathCount(t *testing.T) {
 	})
 	t.Run("hostile-manifest", func(t *testing.T) {
 		planned := len(plan.Build(growthResource(1000), plan.Options{}).Cases)
-		if bound := 11*1000 + 8; planned > bound {
+		if bound := 12*1000 + 8; planned > bound {
 			t.Fatalf("a manifest with 1000 paths planned %d cases, above the bound %d", planned, bound)
 		}
 	})

@@ -31,6 +31,10 @@ const (
 // regular expression. A dot is deliberately absent: /v1.0 is a common literal.
 const regexMeta = "^$()[]{}*+?|\\"
 
+// corsOrigin is the Origin header of every CORS case. The .invalid TLD is
+// reserved, so a probe can never match a real origin.
+const corsOrigin = "https://varco.invalid"
+
 // nginxProfile contains every ingress-nginx-specific planning decision.
 type nginxProfile struct{}
 
@@ -104,14 +108,24 @@ func (profile nginxProfile) preparePath(resource ingress.Ingress, path ingress.P
 		}
 	}
 	if enabled, _ := profile.annotationBool(builder, resource, annotationEnableCORS); enabled {
-		extraRequests = append(extraRequests, requested{
-			family:     FamilyCORSPreflight,
-			path:       target,
-			method:     MethodOptions,
-			headers:    corsHeaders(resource),
-			annotation: annotationEnableCORS,
-			note:       "enable-cors answers an OPTIONS preflight",
-		})
+		extraRequests = append(extraRequests,
+			requested{
+				family:     FamilyCORSPreflight,
+				path:       target,
+				method:     MethodOptions,
+				headers:    corsHeaders(resource),
+				annotation: annotationEnableCORS,
+				note:       "enable-cors answers an OPTIONS preflight",
+			},
+			requested{
+				family:     FamilyCORSActual,
+				path:       target,
+				method:     MethodGet,
+				headers:    []Header{{Name: "Origin", Values: []string{corsOrigin}}},
+				annotation: annotationEnableCORS,
+				note:       "enable-cors adds Access-Control-Allow-* headers to the actual request, not only the preflight",
+			},
+		)
 	}
 	for _, redirect := range []struct {
 		name        string
@@ -401,7 +415,7 @@ func caseFlipNote(regexIngress, regexPath bool) string {
 func corsHeaders(resource ingress.Ingress) []Header {
 	headers := []Header{
 		{Name: "Access-Control-Request-Method", Values: []string{MethodGet}},
-		{Name: "Origin", Values: []string{"https://varco.invalid"}},
+		{Name: "Origin", Values: []string{corsOrigin}},
 	}
 	if value, ok := resource.Annotations[annotationCORSAllowHeaders]; ok {
 		if trimmed := strings.TrimSpace(value); trimmed != "" {

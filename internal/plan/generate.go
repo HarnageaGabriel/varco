@@ -57,6 +57,10 @@ const (
 	FamilyHTTPRedirect = "http-redirect"
 	// FamilyCORSPreflight is an OPTIONS preflight for annotation enable-cors.
 	FamilyCORSPreflight = "cors-preflight"
+	// FamilyCORSActual is a GET with an Origin header for annotation
+	// enable-cors, so the actual-request Access-Control-Allow-* headers are
+	// compared too, not only the preflight.
+	FamilyCORSActual = "cors-actual"
 	// FamilyRewrite marks base and subpath cases for a rewrite-target (blog behavior 3).
 	FamilyRewrite = "rewrite"
 	// FamilyAppRoot probes the app-root redirect target.

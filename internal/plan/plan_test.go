@@ -132,6 +132,7 @@ func TestBuildPrefixPathFamilies(t *testing.T) {
 		FamilyDotSegments:    {"/varco/../api"},
 		FamilyDoubleSlash:    {"//api"},
 		FamilyCORSPreflight:  {"/api"},
+		FamilyCORSActual:     {"/api"},
 		// TLS is configured for the host, so plain HTTP must redirect (blog behavior 4).
 		FamilyHTTPRedirect: {"//api", "/api", "/api/", "/api/varco-probe", "/apivarco", "/varco/../api"},
 	}
@@ -185,6 +186,39 @@ func TestBuildCORSPreflightHeaders(t *testing.T) {
 	}
 	if preflight.Source.Ingress != "ns/checkout" || preflight.Source.Annotation != annotationEnableCORS {
 		t.Fatalf("preflight source = %#v", preflight.Source)
+	}
+}
+
+func TestBuildCORSActualHeaders(t *testing.T) {
+	resource := pathIngress("checkout", "api.example.com", "/api", "Prefix", map[string]string{
+		annotationEnableCORS:       "true",
+		annotationCORSAllowHeaders: " X-Request-Id ",
+	})
+	result := Build([]ingress.Ingress{resource}, Options{})
+	var actual, preflight *Case
+	for index := range result.Cases {
+		switch result.Cases[index].Family {
+		case FamilyCORSActual:
+			actual = &result.Cases[index]
+		case FamilyCORSPreflight:
+			preflight = &result.Cases[index]
+		}
+	}
+	if actual == nil {
+		t.Fatal("no cors-actual case")
+	}
+	if actual.Method != MethodGet {
+		t.Fatalf("actual method = %s", actual.Method)
+	}
+	want := []Header{{Name: "Origin", Values: []string{"https://varco.invalid"}}}
+	if !reflect.DeepEqual(actual.Headers, want) {
+		t.Fatalf("actual headers = %#v, want %#v", actual.Headers, want)
+	}
+	if actual.Source.Ingress != "ns/checkout" || actual.Source.Annotation != annotationEnableCORS {
+		t.Fatalf("actual source = %#v", actual.Source)
+	}
+	if preflight == nil || actual.Path != preflight.Path {
+		t.Fatalf("actual path %q does not match preflight %#v", actual.Path, preflight)
 	}
 }
 
