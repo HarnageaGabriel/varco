@@ -97,11 +97,24 @@ func Do(ctx context.Context, request Request) (result.Result, error) {
 		request.Host = override
 	}
 	request.Headers = headers
+	upgrade := wantUpgrade(request.Headers)
+	if upgrade && !hasHeader(request.Headers, "Upgrade") {
+		return result.Result{}, diagnosticError(diag.CodeInvalidFlag, "request header Connection: Upgrade requires an Upgrade header", nil)
+	}
 	for _, header := range request.Headers {
 		if CredentialHeader(header.Name) {
 			return result.Result{}, diagnosticError(diag.CodeInvalidFlag, "credential request headers are not allowed", nil)
 		}
-		if !ValidHeaderName(header.Name) || ForbiddenHeader(header.Name) {
+		if !ValidHeaderName(header.Name) {
+			return result.Result{}, diagnosticError(diag.CodeInvalidFlag, fmt.Sprintf("request header %q is not allowed", header.Name), nil)
+		}
+		if strings.EqualFold(header.Name, "Connection") {
+			if !upgradeConnection(header.Values) {
+				return result.Result{}, diagnosticError(diag.CodeInvalidFlag, fmt.Sprintf("request header %q is not allowed", header.Name), nil)
+			}
+			continue
+		}
+		if ForbiddenHeader(header.Name) {
 			return result.Result{}, diagnosticError(diag.CodeInvalidFlag, fmt.Sprintf("request header %q is not allowed", header.Name), nil)
 		}
 		for _, value := range header.Values {
@@ -156,7 +169,7 @@ func Do(ctx context.Context, request Request) (result.Result, error) {
 		state = &connectionState
 		rw = tlsConn
 	}
-	if _, err := io.WriteString(rw, buildRequest(method, request)); err != nil {
+	if _, err := io.WriteString(rw, buildRequest(method, request, upgrade)); err != nil {
 		return result.Result{}, ioFailure(ctx, request.Endpoint.String(), "write request", err)
 	}
 	response, err := readResponse(rw, method) //nolint:bodyclose // body is consumed by capture; the connection is closed by defer conn.Close.
@@ -218,13 +231,16 @@ func readHeaderBlock(reader *bufio.Reader) ([]byte, error) {
 	}
 }
 
-func buildRequest(method string, request Request) string {
+func buildRequest(method string, request Request, upgrade bool) string {
 	var b strings.Builder
 	b.WriteString(method + " " + request.Path + " HTTP/1.1\r\nHost: " + request.Host + "\r\n")
 	hasUserAgent := false
 	for _, header := range request.Headers {
 		if strings.EqualFold(header.Name, "User-Agent") {
 			hasUserAgent = true
+		}
+		if strings.EqualFold(header.Name, "Connection") {
+			continue
 		}
 		for _, value := range header.Values {
 			b.WriteString(header.Name + ": " + value + "\r\n")
@@ -233,24 +249,63 @@ func buildRequest(method string, request Request) string {
 	if !hasUserAgent {
 		b.WriteString("User-Agent: varco\r\n")
 	}
-	b.WriteString("Connection: close\r\n\r\n")
+	if upgrade {
+		b.WriteString("Connection: Upgrade\r\n")
+	} else {
+		b.WriteString("Connection: close\r\n")
+	}
+	b.WriteString("\r\n")
 	return b.String()
+}
+
+// wantUpgrade reports whether the planned headers ask for an HTTP upgrade: a
+// Connection header whose only value is Upgrade. The Upgrade header it needs is
+// checked by the caller. A Connection value other than Upgrade is refused in
+// the validation loop.
+func wantUpgrade(headers []result.Header) bool {
+	for _, header := range headers {
+		if strings.EqualFold(header.Name, "Connection") && upgradeConnection(header.Values) {
+			return true
+		}
+	}
+	return false
+}
+
+func upgradeConnection(values []string) bool {
+	return len(values) == 1 && strings.EqualFold(values[0], "Upgrade")
+}
+
+func hasHeader(headers []result.Header, name string) bool {
+	for _, header := range headers {
+		if strings.EqualFold(header.Name, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func capture(response *http.Response, state *tls.ConnectionState, maxBodyBytes int64) (result.Result, error) {
 	hasher := sha256.New()
-	size, err := io.Copy(hasher, io.LimitReader(response.Body, maxBodyBytes))
-	if err != nil {
-		return result.Result{}, errInvalidResponseBody
-	}
+	size := int64(0)
 	truncated := false
-	if size == maxBodyBytes {
-		var extra [1]byte
-		n, readErr := response.Body.Read(extra[:])
-		if n > 0 {
-			truncated = true
-		} else if readErr != nil && !errors.Is(readErr, io.EOF) {
+	// A 101 Switching Protocols answer has no body: the upgrade is captured from
+	// its headers and the connection is closed immediately, without reading a
+	// body or sending a frame. Reading the body would block on a kept-open
+	// connection.
+	if response.StatusCode != http.StatusSwitchingProtocols {
+		var err error
+		size, err = io.Copy(hasher, io.LimitReader(response.Body, maxBodyBytes))
+		if err != nil {
 			return result.Result{}, errInvalidResponseBody
+		}
+		if size == maxBodyBytes {
+			var extra [1]byte
+			n, readErr := response.Body.Read(extra[:])
+			if n > 0 {
+				truncated = true
+			} else if readErr != nil && !errors.Is(readErr, io.EOF) {
+				return result.Result{}, errInvalidResponseBody
+			}
 		}
 	}
 	headers := canonicalHeaders(response.Header)
