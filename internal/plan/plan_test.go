@@ -716,6 +716,28 @@ func TestBuildAnnotationFindings(t *testing.T) {
 	}
 }
 
+func TestBuildProxyTimeoutAndRetryAnnotationsAreNotTestable(t *testing.T) {
+	annotations := map[string]string{
+		annotationPrefix + "proxy-read-timeout":        "120",
+		annotationPrefix + "proxy-next-upstream":       "error timeout",
+		annotationPrefix + "proxy-next-upstream-tries": "3",
+		annotationPrefix + "proxy-connect-timeout":     "5",
+		annotationPrefix + "proxy-send-timeout":        "60",
+	}
+	result := Build([]ingress.Ingress{pathIngress("retry", "retry.example.com", "/api", "Prefix", annotations)}, Options{})
+	if len(result.Unsupported) != len(annotations) {
+		t.Fatalf("findings = %#v", result.Unsupported)
+	}
+	for _, finding := range result.Unsupported {
+		if finding.Code != diag.CodePlanAnnotationNotTestable {
+			t.Fatalf("code = %s (%#v)", finding.Code, finding)
+		}
+		if !strings.Contains(finding.Message, "cannot be tested black-box") {
+			t.Fatalf("message = %q", finding.Message)
+		}
+	}
+}
+
 func TestBuildAppRootAndRedirectAnnotations(t *testing.T) {
 	annotations := map[string]string{
 		annotationAppRoot:           "/home",
