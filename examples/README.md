@@ -5,7 +5,7 @@ this directory is part of the varco build, test suite or release.
 
 | Example | What it does |
 |---|---|
-| [github-actions/varco-compare.yml](github-actions/varco-compare.yml) | Runs varco `v0.1.0` in a GitHub Actions migration pipeline: verifies the release checksum and build attestation, plans the probes from the Ingress manifests in the repository, compares the two endpoints, publishes the report and gates the job on the verdict. |
+| [github-actions/varco-compare.yml](github-actions/varco-compare.yml) | Runs a pinned varco release in a GitHub Actions migration pipeline: verifies the release checksum and build attestation, plans the probes from the Ingress manifests in the repository, compares the two endpoints, publishes the report and gates the job on the verdict. |
 
 ## Using an example
 
