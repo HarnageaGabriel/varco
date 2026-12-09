@@ -292,7 +292,7 @@ case whose family and differing fields match the trigger.
 | `nginx-redirect-annotation` | `redirect-annotation` with a `header.location` difference or an old `status` of `301`/`302`; `permanent-redirect` and `temporal-redirect` answer with a redirect the translated configuration does not reproduce. | [ingress-nginx annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
 | `nginx-app-root` | `app-root` with a `header.location` difference; the `app-root` annotation redirects the request to the application root path. | [ingress-nginx annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
 | `nginx-default-backend` | VERIFY: `default-backend` with a `status`, `body` or certificate difference; decide the new catch-all backend and certificate. | [ingress-nginx CLI arguments](https://kubernetes.github.io/ingress-nginx/user-guide/cli-arguments/) |
-| `ingress-nginx-cors-defaults` | VERIFY: `cors-preflight` with a `header.access-control-*` difference; configure allowed origins, methods, headers and max-age explicitly. | [ingress-nginx annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
+| `ingress-nginx-cors-defaults` | VERIFY: `cors-preflight` or `cors-actual` with a `header.access-control-*` difference; configure allowed origins, methods, headers and max-age explicitly. | [ingress-nginx annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
 
 ## Exit codes
 

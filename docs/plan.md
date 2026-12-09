@@ -78,7 +78,7 @@ The planner has two selectable profiles, recorded as `profile` in JSON:
   `unmatched-route`.
 
 The generic profile never reads `nginx.ingress.kubernetes.io/*` values and never
-emits `case-flip`, `rewrite`, `app-root`, `cors-preflight`, or
+emits `case-flip`, `rewrite`, `app-root`, `cors-preflight`, `cors-actual`, or
 `redirect-annotation` cases. It also emits no `VAR-PLAN-0001`,
 `VAR-PLAN-0006`, or `VAR-PLAN-0007` findings from those annotations. Instead,
 each included Ingress with annotations gets one `VAR-PLAN-0009` warning naming

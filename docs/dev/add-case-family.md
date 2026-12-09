@@ -87,8 +87,8 @@ created and travels with the case:
 - `(*builder).addSyntheticCases` picks `default-backend` and `unmatched-route`.
 - `(*builder).addHostVariantAndHeadCases` picks `head` and `host-variant`.
 - `nginxProfile.preparePath` in [internal/plan/nginx.go](../../internal/plan/nginx.go)
-  picks the ingress-nginx-only families: `case-flip`, `cors-preflight` and
-  `redirect-annotation`. `nginxProfile.addAppRoot` picks `app-root`.
+  picks the ingress-nginx-only families: `case-flip`, `cors-preflight`,
+  `cors-actual` and `redirect-annotation`. `nginxProfile.addAppRoot` picks `app-root`.
 
 Every case is validated by `validateCase` inside `(*builder).appendCase`; an
 invalid case is dropped and reported as a `VAR-PLAN-0003` finding instead of
