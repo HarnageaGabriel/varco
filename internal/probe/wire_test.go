@@ -102,6 +102,117 @@ func TestDoBodylessStatus(t *testing.T) {
 	}
 }
 
+// Source: RFC 9110 section 7.8 and RFC 6455 section 4.1; an upgrade probe
+// writes Connection: Upgrade and captures the 101 from the response headers
+// only, without reading a body or sending a frame, even when the server keeps
+// the connection open.
+func TestDoUpgradeCapturesSwitchingProtocols(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestLine := make(chan string, 1)
+	connectionHeader := make(chan string, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		reader := bufio.NewReader(conn)
+		first, _ := reader.ReadString('\n')
+		requestLine <- first
+		for {
+			line, readErr := reader.ReadString('\n')
+			if readErr != nil || line == "\r\n" {
+				break
+			}
+			if strings.HasPrefix(strings.ToLower(line), "connection:") {
+				connectionHeader <- line
+			}
+		}
+		_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: abc\r\n\r\n")
+		// Stay open and send no frame: the probe must not wait for a body.
+		_, _ = io.Copy(io.Discard, conn)
+	}()
+	defer func() {
+		_ = listener.Close()
+		<-done
+	}()
+	request := Request{
+		Endpoint: endpointOf(t, listener.Addr().String()),
+		Scheme:   "http",
+		Host:     "h.example",
+		Method:   "GET",
+		Path:     "/ws",
+		Headers: []result.Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{"websocket"}},
+			{Name: "Sec-WebSocket-Key", Values: []string{"abc"}},
+			{Name: "Sec-WebSocket-Version", Values: []string{"13"}},
+		},
+		Timeout: 2 * time.Second,
+	}
+	got, err := Do(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StatusCode != http.StatusSwitchingProtocols || got.BodySize != 0 || got.Truncated {
+		t.Fatalf("result = %+v", got)
+	}
+	if line := <-requestLine; line != "GET /ws HTTP/1.1\r\n" {
+		t.Fatalf("request line = %q", line)
+	}
+	if line := <-connectionHeader; line != "Connection: Upgrade\r\n" {
+		t.Fatalf("Connection header = %q", line)
+	}
+}
+
+// Source: RFC 9110 section 7.8; an upgrade request that gets a plain response
+// is read and hashed like any other non-101 response.
+func TestDoUpgradeRequestWithout101ReadsBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(r.Header.Get("Upgrade")))
+	}))
+	defer server.Close()
+	request := base(t, server, "http")
+	request.Headers = []result.Header{
+		{Name: "Connection", Values: []string{"Upgrade"}},
+		{Name: "Upgrade", Values: []string{"websocket"}},
+	}
+	got, err := Do(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StatusCode != http.StatusOK || got.BodySize != int64(len("websocket")) {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
+func TestDoRejectsNonUpgradeConnection(t *testing.T) {
+	tests := []struct {
+		name    string
+		headers []result.Header
+	}{
+		{"keep-alive", []result.Header{{Name: "Connection", Values: []string{"keep-alive"}}}},
+		{"close", []result.Header{{Name: "Connection", Values: []string{"close"}}}},
+		{"two values", []result.Header{{Name: "Connection", Values: []string{"Upgrade", "keep-alive"}}}},
+		{"upgrade without Upgrade header", []result.Header{{Name: "Connection", Values: []string{"Upgrade"}}}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := Request{Endpoint: endpointOf(t, "127.0.0.1:1"), Scheme: "http", Host: "h", Method: "GET", Path: "/", Headers: test.headers, Timeout: time.Second}
+			_, err := Do(context.Background(), request)
+			var de *diag.Error
+			if !errors.As(err, &de) || de.Diagnostic.Code != diag.CodeInvalidFlag {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
 func TestDoCapturesTrailers(t *testing.T) {
 	request, cleanup := rawListener(t, func(conn net.Conn) {
 		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-Checksum\r\n\r\n2\r\nok\r\n0\r\nX-Checksum: abc\r\n\r\n")
