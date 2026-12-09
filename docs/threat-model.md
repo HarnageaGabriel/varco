@@ -102,7 +102,7 @@ These are decisions, not omissions.
   suites, mTLS or OCSP stapling ([limitations.md](limitations.md), section 8).
 - **varco is not a scanner.** It does not enumerate routes, fuzz payloads, test
   authenticated flows, check for CVEs, or audit the controller's configuration
-  beyond the 16 ConfigMap keys it names (`VAR-PLAN-0010`). It compares two
+  beyond the 21 ConfigMap keys it names (`VAR-PLAN-0010`). It compares two
   answers to the same anonymous request and reports the difference.
 - **varco does not protect the cluster.** It reads Ingress resources and one
   controller ConfigMap through `kubectl get` and nothing else.

@@ -190,6 +190,13 @@ Warnings are the `warnings` array: conditions that qualify the cases.
 | `VAR-PLAN-0009` | annotations ignored by the generic profile, with the count for one Ingress |
 | `VAR-PLAN-0011` | an Ingress left out of the plan because its class does not match `--ingress-class`, with the class it declares and the class that was requested |
 
+With `--from-cluster`, the `nginx` profile also emits `VAR-PLAN-0010` for a
+fixed set of ingress-nginx controller ConfigMap keys. The table includes the
+long-connection timeouts `proxy-read-timeout`, `proxy-connect-timeout` and
+`proxy-send-timeout`, and the retries `proxy-next-upstream` and
+`proxy-next-upstream-tries`. Each warning shows the value but is not probed:
+the behavior cannot be observed black-box.
+
 Cases are validated before they are emitted: a host, path or header value
 containing CR, LF or another control byte (or a path with a space or without a
 leading `/`) drops the case with a `VAR-PLAN-0003` finding instead of producing a
