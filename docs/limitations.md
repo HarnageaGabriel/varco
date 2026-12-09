@@ -127,7 +127,7 @@ replace them. `VAR-PLAN-0004` (wildcard host substituted),
 that is not a boolean) and `VAR-PLAN-0009` (annotations ignored by the
 `generic` profile) are listed in [plan.md](plan.md), Warnings. A fifth,
 `VAR-PLAN-0010`, names an ingress-nginx controller ConfigMap setting that can
-change what is on the wire; the fixed table of 16 keys is in
+change what is on the wire; the fixed table of 21 keys is in
 [`internal/plan/configmap.go`](../internal/plan/configmap.go). It is only
 produced with `--from-cluster`, because the ConfigMap is read from the cluster
 and nowhere else ([`internal/cli/plan.go`](../internal/cli/plan.go),
@@ -401,16 +401,18 @@ record; each item names the reason it is outside varco's reach.
 6. **WebSocket, streaming and long-lived responses.** A probe reads one
    response and closes the connection
    ([`internal/probe/probe.go`](../internal/probe/probe.go)).
-7. **Every annotation in the `VAR-PLAN-0001` list** - timeouts and body size
-   (`proxy-*`), `upstream-vhost`, `backend-protocol`, `ssl-passthrough`,
+7. **Every annotation in the `VAR-PLAN-0001` list** - long-connection timeouts
+   (`proxy-read-timeout`, `proxy-connect-timeout`, `proxy-send-timeout`),
+   retries (`proxy-next-upstream`, `proxy-next-upstream-tries`), body size
+   (`proxy-body-size`), `upstream-vhost`, `backend-protocol`, `ssl-passthrough`,
    snippets, `custom-headers`, source-range allow and deny lists, canary
    weights, `auth-*`, CORS tuning, rate limits, session cookies,
    `server-*`, `modsecurity*` and `opentelemetry*` - plus any annotation
    varco reports as unknown. The list is in
    [`internal/plan/nginx.go`](../internal/plan/nginx.go), `notTestableAnnotation`.
-8. **The controller ConfigMap settings on both controllers.** The 16 keys
+8. **The controller ConfigMap settings on both controllers.** The 21 keys
    varco names (redirects, HSTS, TLS policy, CORS, `use-http2`, auth, snippets,
-   error pages) are in [`internal/plan/configmap.go`](../internal/plan/configmap.go);
+   timeouts, retries, error pages) are in [`internal/plan/configmap.go`](../internal/plan/configmap.go);
    `VAR-PLAN-0010` only fires for the values it read from one controller.
 9. **Wildcard hosts.** varco probes `varco-probe.<zone>`, not your real
    subdomains, and never the wildcard certificate they share

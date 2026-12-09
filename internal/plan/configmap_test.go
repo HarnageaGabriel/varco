@@ -13,6 +13,8 @@ func TestConfigMapWarningsPerKey(t *testing.T) {
 		"hsts-preload", "ssl-protocols", "ssl-ciphers", "use-forwarded-headers",
 		"proxy-body-size", "server-tokens", "enable-cors", "cors-allow-origin",
 		"use-http2", "global-auth-url", "allow-snippet-annotations", "custom-http-errors",
+		"proxy-read-timeout", "proxy-connect-timeout", "proxy-send-timeout",
+		"proxy-next-upstream", "proxy-next-upstream-tries",
 	}
 	config := make(map[string]string, len(keys)+1)
 	for _, key := range keys {
@@ -37,6 +39,27 @@ func TestConfigMapWarningsPerKey(t *testing.T) {
 	global := ConfigMapWarnings(map[string]string{"global-auth-url": "/auth"})
 	if len(global) != 1 || !strings.Contains(global[0].Message, "authentication happens before routing") {
 		t.Fatalf("global-auth-url warning = %#v", global)
+	}
+}
+
+// Source: issue #110: proxy timeouts and retries are named and reported as
+// shown-but-not-probed, because varco cannot observe them black-box.
+func TestConfigMapWarningsProxyTimeoutAndRetry(t *testing.T) {
+	keys := []string{
+		"proxy-read-timeout", "proxy-connect-timeout", "proxy-send-timeout",
+		"proxy-next-upstream", "proxy-next-upstream-tries",
+	}
+	for _, key := range keys {
+		warnings := ConfigMapWarnings(map[string]string{key: "5"})
+		if len(warnings) != 1 {
+			t.Fatalf("%s warnings = %d, want 1", key, len(warnings))
+		}
+		if warnings[0].Code != diag.CodePlanConfigMap {
+			t.Fatalf("%s code = %s", key, warnings[0].Code)
+		}
+		if !strings.Contains(warnings[0].Message, "shown but not probed") {
+			t.Fatalf("%s message = %q", key, warnings[0].Message)
+		}
 	}
 }
 
