@@ -1,21 +1,21 @@
 # Install and verify varco
 
-`v0.1.2` is published as a pre-alpha pre-release on the
-[release page](https://github.com/HarnageaGabriel/varco/releases/tag/v0.1.2).
+`v0.1.3` is published as a pre-alpha pre-release on the
+[release page](https://github.com/HarnageaGabriel/varco/releases/tag/v0.1.3).
 The commands below download and verify the signed artifacts that the release
 workflow published.
 
 ## Release archive
 
 Choose the archive for your operating system and architecture on the
-[release page](https://github.com/HarnageaGabriel/varco/releases/tag/v0.1.2).
-The example uses `v0.1.2` on Linux amd64:
+[release page](https://github.com/HarnageaGabriel/varco/releases/tag/v0.1.3).
+The example uses `v0.1.3` on Linux amd64:
 
 ```sh
 set -euo pipefail
 
-version=v0.1.2
-archive=varco_0.1.2_linux_amd64.tar.gz
+version=v0.1.3
+archive=varco_0.1.3_linux_amd64.tar.gz
 base=https://github.com/HarnageaGabriel/varco/releases/download/$version
 curl -fLO "$base/$archive"
 curl -fLO "$base/checksums.txt"
@@ -65,7 +65,7 @@ brew install HarnageaGabriel/tap/varco
 ## Krew (planned)
 
 Krew support is prepared, not published: `.krew.yaml` in the repository has
-the final `v0.1.2` archive hashes but is not submitted to a Krew index yet.
+the final `v0.1.3` archive hashes but is not submitted to a Krew index yet.
 Once it is available in a configured Krew index:
 
 ```sh
@@ -91,9 +91,9 @@ To rebuild a release and compare the hashes:
 ```sh
 set -euo pipefail
 
-version=v0.1.2
-tag=v0.1.2
-archive=varco_0.1.2_linux_amd64.tar.gz
+version=v0.1.3
+tag=v0.1.3
+archive=varco_0.1.3_linux_amd64.tar.gz
 base=https://github.com/HarnageaGabriel/varco/releases/download/$version
 mkdir -p /tmp/varco-release
 curl -fLo "/tmp/varco-release/$archive" "$base/$archive"
@@ -114,8 +114,8 @@ and recorded versions differ, the script prints both versions and exits 2
 before rebuilding. Exit 0 means byte-for-byte identical, and exit 1 means a
 real difference (or another verification failure) with matching toolchains.
 
-The `v0.1.2` linux/amd64 and windows/amd64 binaries record Go 1.26.10; with Go
-1.26.10 first on `PATH`, both were byte for byte identical to their rebuilds.
+The `v0.1.3` linux/amd64 and windows/amd64 binaries record Go 1.26.11; with Go
+1.26.11 first on `PATH`, both were byte for byte identical to their rebuilds.
 Use the same archive name (`varco_VERSION_os_arch.tar.gz`, `.zip` on Windows)
 as the one you downloaded. The repository keeps the line endings of its files
 at LF (`.gitattributes`), so a clone has the same bytes as the release; a
