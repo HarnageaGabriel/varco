@@ -8,7 +8,7 @@ script=$repo/scripts/update-release-docs.sh
 fixtures=$here/testdata/release-docs
 
 target=1.2.3
-updated='.krew.yaml README.md docs/install.md docs/ci.md examples/github-actions/varco-compare.yml'
+updated='.krew.yaml README.md docs/install.md docs/ci.md action.yml examples/github-actions/varco-action.yml examples/github-actions/varco-compare.yml'
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' 0 HUP INT TERM

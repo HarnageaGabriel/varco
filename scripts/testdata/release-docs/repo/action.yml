@@ -1,0 +1,19 @@
+name: varco (fixture)
+description: Compare two endpoints with a pinned varco release.
+inputs:
+  version:
+    description: The pinned varco release tag to download and verify.
+    default: v0.1.0
+runs:
+  using: composite
+  steps:
+    - name: Validate the inputs
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        version_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+        if ! [[ $VERSION =~ $version_re ]]; then
+          echo '::error::version must be a release tag like v0.1.0'
+          exit 1
+        fi

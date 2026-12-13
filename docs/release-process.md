@@ -41,9 +41,10 @@ stored in the repository.
    reads the current version from `.krew.yaml`, takes the hash of every
    archive from the `checksums.txt` of the release - downloaded with
    `gh release download vX.Y.Z --pattern checksums.txt`, or passed as the
-   second argument - and rewrites `.krew.yaml`, `README.md`,
-   `docs/install.md`, `docs/ci.md` and
-   `examples/github-actions/varco-compare.yml`. It fails when an archive is
+    second argument - and rewrites `.krew.yaml`, `README.md`,
+    `docs/install.md`, `docs/ci.md`, `action.yml`,
+    `examples/github-actions/varco-action.yml` and
+    `examples/github-actions/varco-compare.yml`. It fails when an archive is
    missing from the checksums, refuses to run when the files it would change
    have uncommitted changes (unless `--force` is given) and changes nothing
    on a second run. A paragraph that carries the HTML comment marker
