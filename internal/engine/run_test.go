@@ -145,6 +145,40 @@ func TestRunAcceptedByException(t *testing.T) {
 	}
 }
 
+// Source: docs/adr/0013-one-sided-probe-failure.md; an exceptions file accepts
+// the new probe.timeout difference field like any other comparator field.
+func TestRunOneSidedProbeFailureAcceptedByException(t *testing.T) {
+	file, err := policy.Load([]byte("version: 1\nexceptions:\n  - id: old-timeout\n    reason: \"old endpoint is slow\"\n    match:\n      field: probe.timeout\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := RunConfig{
+		Cases:       []model.ProbeCase{{ID: "c1", Host: "api.example.com", Scheme: "http", Method: "GET", Path: "/", Family: "base"}},
+		Old:         Endpoints{HTTP: mustEndpoint(t, "10.0.0.1", 80)},
+		New:         Endpoints{HTTP: mustEndpoint(t, "10.0.0.2", 80)},
+		Rate:        10000,
+		Concurrency: 1,
+		Now:         runNow,
+		Exceptions:  file,
+	}
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(8)}, func(_ context.Context, request probe.Request) (result.Result, error) {
+		if request.Endpoint.Addr.String() == "10.0.0.1" {
+			return result.Result{}, context.DeadlineExceeded
+		}
+		return result.Result{StatusCode: 200}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeEquivalent || report.Coverage.Equivalent != 1 {
+		t.Fatalf("report = %+v", report)
+	}
+	difference := report.Cases[0].Differences[0]
+	if !difference.Accepted || difference.ExceptionID != "old-timeout" || difference.Reason != "old endpoint is slow" {
+		t.Fatalf("difference = %+v", difference)
+	}
+}
+
 // Source: docs/run.md; an expired exception is ignored and listed.
 func TestRunExpiredException(t *testing.T) {
 	oldServer, newServer := httpServer(t, 200, "same"), httpServer(t, 404, "same")

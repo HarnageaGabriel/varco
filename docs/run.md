@@ -193,7 +193,10 @@ shorthands map onto it:
 The full comparator field set is `status`, `header.location`,
 `header.set-cookie`, `header.<response-header>` for the compared headers, the
 trailer headers as `Trailer:<Name>`, `tls.version`, `certificate.<field>`
-(`subject`, `issuer`, `not_after`, `fingerprint`, `dns_sans`) and `body`.
+(`subject`, `issuer`, `not_after`, `fingerprint`, `dns_sans`), `body`, and the
+one-sided probe fields `probe.timeout` and `probe.handshake` (see
+[ADR 0013](adr/0013-one-sided-probe-failure.md)). The probe fields have no
+shorthand: match them exactly, for example `field: probe.timeout`.
 
 The compared response headers are `access-control-allow-credentials`,
 `access-control-allow-headers`, `access-control-allow-methods`,
@@ -279,8 +282,18 @@ uses the additive `explanations` array on that case, with `schema_version`
 unchanged.
 
 Skipped cases (a cancelled run, or one dropped by `--max-requests`) are
-`INCONCLUSIVE` with the error `cancelled` or `budget`. A probe failure on either
-endpoint is `INCONCLUSIVE` with `VAR-NET-0001`.
+`INCONCLUSIVE` with the error `cancelled` or `budget`. Both endpoints are always
+probed for a case, even when the first one fails. When exactly one endpoint
+answers and the other fails with a timeout or a TLS handshake error, the case is
+`DIFFERENT` with `VAR-CMP-0008` and a `probe.timeout` or `probe.handshake`
+difference ([ADR 0013](adr/0013-one-sided-probe-failure.md)). With `--repeat`
+greater than 1, the failing side must have produced no successful observation at
+all while the other side answered every repeat; a side that answered an earlier
+repeat and then failed stays `INCONCLUSIVE` with `VAR-NET-0001`. Two failed
+sides, or any other probe error, stay `INCONCLUSIVE` with `VAR-NET-0001`. The
+answering side's repeats are checked for instability like any other case: an
+unstable status makes the case `INCONCLUSIVE` with `unstable status`, while
+other unstable fields are reported without changing the one-sided verdict.
 
 ### Coverage
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // runReportDoc is the shape of the versioned JSON run report the tests need.
@@ -21,6 +22,7 @@ type runReportDoc struct {
 		Outcome     string `json:"outcome"`
 		Error       string `json:"error"`
 		Differences []struct {
+			Code        string `json:"code"`
 			Field       string `json:"field"`
 			Old         string `json:"old"`
 			New         string `json:"new"`
@@ -402,6 +404,56 @@ func TestRunScenario(t *testing.T) {
 				golden(t, scenario.name+"."+format+".golden", normalizeOutput(result.stdout, oldAddr, newAddr))
 			})
 		}
+	}
+}
+
+// Source: docs/adr/0013-one-sided-probe-failure.md; a server that sleeps past
+// --timeout on one side makes the case DIFFERENT with a VAR-CMP-0008
+// probe.timeout difference, and the other side is still contacted.
+func TestRunOneSidedTimeoutIsDifferent(t *testing.T) {
+	var oldCalls, newCalls atomic.Int64
+	old := startServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		oldCalls.Add(1)
+		time.Sleep(time.Second)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("app\n"))
+	})
+	candidate := startServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		newCalls.Add(1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("app\n"))
+	})
+	result := runCLI(t, []string{
+		"run",
+		"--plan", testDataPath("plan-identical.json"),
+		"--old", old.Listener.Addr().String(),
+		"--new", candidate.Listener.Addr().String(),
+		"--rate", "10000",
+		"--concurrency", "1",
+		"--quiet",
+		"--timeout", "200ms",
+		"--format", "json",
+	})
+	if result.exit != 1 {
+		t.Fatalf("Run() = %d, want 1; stdout=%q stderr=%q", result.exit, result.stdout, result.stderr)
+	}
+	var report runReportDoc
+	if err := json.Unmarshal([]byte(result.stdout), &report); err != nil {
+		t.Fatalf("JSON report is not valid: %v\n%s", err, result.stdout)
+	}
+	if report.Verdict != "DIFFERENT" {
+		t.Fatalf("verdict = %q, want DIFFERENT", report.Verdict)
+	}
+	if oldCalls.Load() == 0 || newCalls.Load() == 0 {
+		t.Fatalf("servers contacted: old=%d new=%d, want both", oldCalls.Load(), newCalls.Load())
+	}
+	caseReport := report.Cases[0]
+	if caseReport.Outcome != "DIFFERENT" || len(caseReport.Differences) != 1 {
+		t.Fatalf("case = %+v, want DIFFERENT with one difference", caseReport)
+	}
+	difference := caseReport.Differences[0]
+	if difference.Code != "VAR-CMP-0008" || difference.Field != "probe.timeout" || difference.Accepted {
+		t.Fatalf("difference = %+v, want an unaccepted VAR-CMP-0008 probe.timeout", difference)
 	}
 }
 

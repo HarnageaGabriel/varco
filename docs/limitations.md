@@ -311,9 +311,17 @@ process exit code is `3` ([exit-codes.md](exit-codes.md)).
 `INCONCLUSIVE` is the honest answer - not a failure of the comparison, and not
 a pass - in these situations:
 
-- one endpoint could not be reached, handshaked, or read: a dial, TLS,
-  timeout or read error makes the case `INCONCLUSIVE` with `VAR-NET-0001`
+- an endpoint could not be reached or read on either side, or both sides
+  failed: a dial, read, or two-sided probe error makes the case `INCONCLUSIVE`
+  with `VAR-NET-0001`
   ([ADR 0007](adr/0007-verdict-model.md); [run.md](run.md), Report).
+- but a one-sided failure is not inconclusive. When exactly one endpoint
+  answers and the other fails with a timeout or a TLS handshake error, the case
+  is `DIFFERENT` with `VAR-CMP-0008` and a `probe.timeout` or `probe.handshake`
+  difference, because the answering side proves the request reached a working
+  endpoint ([ADR 0013](adr/0013-one-sided-probe-failure.md)). A failure that is
+  neither a timeout nor a typed TLS handshake error, such as a peer aborting
+  the connection mid-handshake, stays `INCONCLUSIVE` with `VAR-NET-0001`.
 - the request budget skipped the case (`budget`) or the run was cancelled
   (`cancelled`); both are counted as skipped
   ([`internal/engine/run.go`](../internal/engine/run.go), `budgetEvaluation`
@@ -445,6 +453,7 @@ record; each item names the reason it is outside varco's reach.
 | [ADR 0006](adr/0006-redaction.md) | what is redacted, when, and the known limits |
 | [ADR 0007](adr/0007-verdict-model.md) | per-case outcome, aggregate verdict, exit code |
 | [ADR 0008](adr/0008-planner-profiles.md) | the `nginx` and `generic` profiles |
+| [ADR 0013](adr/0013-one-sided-probe-failure.md) | a one-sided timeout or TLS handshake failure as a difference |
 | [plan.md](plan.md) | the families, the findings, the warnings, the known limitations |
 | [run.md](run.md) | the flags, the body policy, the budget, the report, the exit codes |
 | [exit-codes.md](exit-codes.md) | the meaning of exit code 3 |
