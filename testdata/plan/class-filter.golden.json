@@ -96,6 +96,46 @@
       "note": "the trailing dot is the fully-qualified form of the host; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
     },
     {
+      "id": "e60bb5b21e07",
+      "host": "class-catalog.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/catalog",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
+    },
+    {
       "id": "f0e2d8a4ab66",
       "host": "class-catalog.example.com",
       "scheme": "http",
@@ -270,6 +310,46 @@
         "path": 0
       },
       "note": "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "8077117c5753",
+      "host": "class-checkout.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkout",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
     },
     {
       "id": "aca6561f4263",
@@ -448,6 +528,46 @@
       "note": "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
     },
     {
+      "id": "2cf1696d115e",
+      "host": "class-classless.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/classless",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
+    },
+    {
       "id": "106eb772c792",
       "host": "class-classless.example.com",
       "scheme": "http",
@@ -624,6 +744,46 @@
       "note": "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
     },
     {
+      "id": "748411bf44c9",
+      "host": "class-legacy.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/legacy",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
+    },
+    {
       "id": "d5d833a541d6",
       "host": "class-legacy.example.com",
       "scheme": "http",
@@ -798,6 +958,46 @@
         "path": 0
       },
       "note": "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "fbc18f6212ff",
+      "host": "class-search.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/search",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
     },
     {
       "id": "e304635e7a4d",

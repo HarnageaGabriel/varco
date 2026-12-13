@@ -78,6 +78,10 @@ const (
 	// host, so a difference in HEAD handling between the two controllers
 	// becomes visible.
 	FamilyHead = "head"
+	// FamilyWebsocketHandshake sends a GET with the RFC 6455 opening
+	// handshake on the smallest planned path of the host, so a difference
+	// in the WebSocket upgrade between the two controllers becomes visible.
+	FamilyWebsocketHandshake = "websocket-handshake"
 )
 
 // AnnotationIngressClass is the legacy class annotation varco honors next to
@@ -101,6 +105,11 @@ const unmatchedRoutePath = "/varco-unmatched-route"
 // writes this override on its own Host line so exactly one Host header is sent.
 const hostHeaderName = "Host"
 
+// websocketKey is the example Sec-WebSocket-Key of RFC 6455 section 1.3: a
+// fixed public literal, so the handshake is deterministic and carries no
+// credential.
+const websocketKey = "dGhlIHNhbXBsZSBub25jZQ=="
+
 // syntheticIngress labels cases varco derives from the plan as a whole rather
 // than from one Ingress resource.
 const syntheticIngress = "varco"
@@ -118,9 +127,9 @@ type builder struct {
 	regexSources map[string]regexSource
 	tlsHosts     map[string]bool
 	// plannedPaths holds, per host, the request targets planned for it. The
-	// head and host-variant families use the smallest of them, chosen once
-	// every resource is processed, so the plan does not depend on the order
-	// of the input.
+	// head, host-variant and websocket-handshake families use the smallest
+	// of them, chosen once every resource is processed, so the plan does not
+	// depend on the order of the input.
 	plannedPaths map[string][]string
 }
 
@@ -129,8 +138,9 @@ type resolvedRule struct {
 	host string
 	ok   bool
 	// concrete records that the rule declared the host itself and it is not a
-	// wildcard label. Only concrete hosts get the head and host-variant cases,
-	// so those families compare the declared host, never varco's substitution.
+	// wildcard label. Only concrete hosts get the head, host-variant and
+	// websocket-handshake cases, so those families compare the declared host,
+	// never varco's substitution.
 	concrete bool
 }
 
@@ -278,8 +288,8 @@ func (b *builder) run(resources []ingress.Ingress) {
 // a whole rather than from one Ingress and carried by the synthetic source:
 // a default-backend probe per scheme the plan uses, one unmatched-route probe
 // per host that declares no Prefix or ImplementationSpecific "/" path, and one
-// head plus host-variant group per concrete host on the smallest planned path
-// of that host.
+// head, host-variant and websocket-handshake group per concrete host on the
+// smallest planned path of that host.
 func (b *builder) addSyntheticCases() {
 	schemes := make(map[string]bool, 2)
 	for _, item := range b.plan.Cases {
@@ -354,18 +364,18 @@ func (b *builder) addSyntheticCases() {
 			Note:   "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend",
 		})
 	}
-	b.addHostVariantAndHeadCases(hostOrder, concrete)
+	b.addHostScopedCases(hostOrder, concrete)
 }
 
-// addHostVariantAndHeadCases appends the host-variant and head cases for every
-// concrete host on the smallest planned path of that host. The path is the
-// lexicographically smallest request target planned for the host, chosen after
-// every resource is processed, so the plan does not depend on the order of the
-// input. Hosts substituted from a wildcard label or filled in from
+// addHostScopedCases appends the head, host-variant and websocket-handshake
+// cases for every concrete host on the smallest planned path of that host. The
+// path is the lexicographically smallest request target planned for the host,
+// chosen after every resource is processed, so the plan does not depend on the
+// order of the input. Hosts substituted from a wildcard label or filled in from
 // --default-host are skipped: comparing host handling for them would probe
 // varco's substitution instead of the declared host. same-path cases carry the
 // synthetic source.
-func (b *builder) addHostVariantAndHeadCases(hostOrder []string, concrete map[string]bool) {
+func (b *builder) addHostScopedCases(hostOrder []string, concrete map[string]bool) {
 	for _, host := range hostOrder {
 		if !concrete[host] {
 			continue
@@ -412,6 +422,22 @@ func (b *builder) addHostVariantAndHeadCases(hostOrder []string, concrete map[st
 				Note:    joinNotes(variant.note, "SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"),
 			})
 		}
+		b.appendCase(Case{
+			Host:   host,
+			SNI:    sni,
+			Scheme: scheme,
+			Method: MethodGet,
+			Path:   path,
+			Headers: []Header{
+				{Name: "Connection", Values: []string{"Upgrade"}},
+				{Name: "Sec-WebSocket-Key", Values: []string{websocketKey}},
+				{Name: "Sec-WebSocket-Version", Values: []string{"13"}},
+				{Name: "Upgrade", Values: []string{"websocket"}},
+			},
+			Family: FamilyWebsocketHandshake,
+			Source: Source{Ingress: syntheticIngress},
+			Note:   "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)",
+		})
 	}
 }
 
@@ -591,9 +617,9 @@ func (b *builder) emit(resource ingress.Ingress, host string, source Source, req
 			Note:    joinNotes(item.note, shared),
 		})
 		if index == 0 && planned {
-			// The planned request target is a candidate for the head and
-			// host-variant cases of this host; the smallest one is chosen
-			// once every resource has been processed.
+			// The planned request target is a candidate for the head,
+			// host-variant and websocket-handshake cases of this host; the
+			// smallest one is chosen once every resource has been processed.
 			b.plannedPaths[host] = append(b.plannedPaths[host], item.path)
 		}
 	}
@@ -658,8 +684,33 @@ func validateCase(item Case) string {
 				return fmt.Sprintf("header %s has a value with a control character", header.Name)
 			}
 		}
+		if strings.EqualFold(header.Name, "Connection") && !websocketUpgrade(item) {
+			return fmt.Sprintf("header %s is only allowed as the single value Upgrade of a %s case with an Upgrade header", header.Name, FamilyWebsocketHandshake)
+		}
 	}
 	return ""
+}
+
+// websocketUpgrade reports whether the case carries the one Connection form
+// the prober accepts: the websocket-handshake family with a single Upgrade
+// value and an Upgrade header. The prober owns the connection, so no other
+// Connection value may reach it (internal/probe, wantUpgrade).
+func websocketUpgrade(item Case) bool {
+	if item.Family != FamilyWebsocketHandshake {
+		return false
+	}
+	upgrade := false
+	for _, header := range item.Headers {
+		switch {
+		case strings.EqualFold(header.Name, "Upgrade"):
+			upgrade = true
+		case strings.EqualFold(header.Name, "Connection"):
+			if len(header.Values) != 1 || header.Values[0] != "Upgrade" {
+				return false
+			}
+		}
+	}
+	return upgrade
 }
 
 // hasControlBytes reports whether s contains CR, LF or any other control byte.

@@ -150,3 +150,14 @@ The id of a case is the hash of the case, so the head and host-variant cases of
 a host whose smallest planned path is not the path planned first get a new id.
 The ids of every other family are unchanged: only the path of those two
 families, and the note of the `head` case, moved.
+
+## WebSocket handshake family (appended 2026-12-13)
+
+`websocket-handshake` sends one `GET` with the RFC 6455 opening handshake
+(`Connection: Upgrade`, `Upgrade: websocket`, `Sec-WebSocket-Version: 13` and
+the fixed example key of RFC 6455 section 1.3, which is not a secret) on the
+smallest planned path of every concrete declared host. It is portable: both the
+`nginx` and the `generic` profiles emit it. The safety rule: it is the only
+family allowed to carry a `Connection` header, whose single value must be
+`Upgrade`; the prober reads the response headers, never sends a WebSocket frame
+and closes the connection ([ADR 0014](0014-http-upgrade-probes.md)).
