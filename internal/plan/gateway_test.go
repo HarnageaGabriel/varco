@@ -934,7 +934,7 @@ func TestGatewayTLSModeDefault(t *testing.T) {
 // never a case, while a valid sibling hostname still plans.
 func TestGatewayInvalidHostname(t *testing.T) {
 	route := &gateway.HTTPRoute{
-		Hostnames: []string{"", "*", "bad host", "bad/host", "bad\x00host", "ok.example.com"},
+		Hostnames: []string{"", "*", "bad host", "bad/host", "bad\x00host", "a?b.example.com", "a@b.example.com", "a_b.example.com", "ok.example.com"},
 		Rules:     []gateway.Rule{{Matches: []gateway.Match{pathMatch("Exact", "/ok")}}},
 	}
 	result := plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeResource("route", route)}})
@@ -944,8 +944,8 @@ func TestGatewayInvalidHostname(t *testing.T) {
 			manifest++
 		}
 	}
-	if manifest != 5 {
-		t.Fatalf("VAR-PLAN-0003 findings = %d, want 5; findings: %#v", manifest, result.Unsupported)
+	if manifest != 8 {
+		t.Fatalf("VAR-PLAN-0003 findings = %d, want 8; findings: %#v", manifest, result.Unsupported)
 	}
 	cases := routeCases(result)
 	if len(cases) == 0 {

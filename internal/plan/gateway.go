@@ -3,6 +3,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -297,14 +298,14 @@ func listenerHostnames(listeners []gateway.Listener) []string {
 	return hostnames
 }
 
-// validGatewayHostname reports whether a hostname can become a case host: a
-// non-empty value other than a bare wildcard, without a space, slash or
-// control byte.
+// gatewayHostname is the Hostname pattern of the Gateway API v1 specification
+// (https://gateway-api.sigs.k8s.io/reference/spec/).
+var gatewayHostname = regexp.MustCompile(`^(\*\.)?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+
+// validGatewayHostname reports whether a hostname can become a case host, so a
+// planned case is never refused later when the plan is loaded.
 func validGatewayHostname(hostname string) bool {
-	if hostname == "" || hostname == "*" {
-		return false
-	}
-	return !hasControlBytes(hostname) && !strings.ContainsAny(hostname, " /")
+	return gatewayHostname.MatchString(hostname)
 }
 
 // addHTTPRouteRule plans one rule for every resolved host. A rule carrying an

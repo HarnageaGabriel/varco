@@ -192,7 +192,7 @@ Nothing is guessed per field:
 
 | Gateway API field | Planned behavior |
 |---|---|
-| `hostnames` | planned like rule hosts: a wildcard becomes `varco-probe` with `VAR-PLAN-0004`; an empty list uses the parent `Gateway` listener hostname, else `--default-host`, else `VAR-PLAN-0005`. An empty hostname, a bare `*`, or a hostname with a space, slash or control byte is a `VAR-PLAN-0003` finding, never a case |
+| `hostnames` | planned like rule hosts: a wildcard becomes `varco-probe` with `VAR-PLAN-0004`; an empty list uses the parent `Gateway` listener hostname, else `--default-host`, else `VAR-PLAN-0005`. A hostname that does not match the Gateway API `Hostname` pattern (empty, a bare `*`, uppercase, `_`, `?`, spaces and so on) is a `VAR-PLAN-0003` finding, never a case |
 | `PathPrefix` | `base`, `subpath`, `prefix-boundary`, `trailing-slash`, `dot-segments`, `double-slash`, with Kubernetes element-wise prefix semantics |
 | `Exact` | `base`, `trailing-slash`, `dot-segments`, `double-slash`; no subpath, no prefix-boundary and no case flip (matching is case-sensitive) |
 | `RegularExpression` | the shared regex sampler; when no literal path can be derived, `VAR-PLAN-0002`; no case flip |
