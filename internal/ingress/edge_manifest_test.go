@@ -299,6 +299,85 @@ metadata:
 	}
 }
 
+// TestParseListItemsMustBeExplicit checks that a List whose items arrive
+// through a YAML merge key is refused instead of parsing to nothing, that a
+// List with two items keys is refused, and that merge keys elsewhere keep
+// working. Sources: the YAML 1.2 specification (merge keys) and
+// internal/ingress/ingress.go parseList.
+func TestParseListItemsMustBeExplicit(t *testing.T) {
+	t.Run("items from a merge key are rejected", func(t *testing.T) {
+		input := `defaults: &defaults
+  items:
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: merged
+apiVersion: v1
+kind: List
+<<: *defaults
+`
+		_, err := Parse(strings.NewReader(input))
+		edgeManifestError(t, err, "VAR-PLAN-0003: document 1: List items must be declared explicitly, not through a YAML merge key")
+	})
+	t.Run("duplicate items keys are rejected", func(t *testing.T) {
+		input := `apiVersion: v1
+kind: List
+items:
+  - apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: first
+items:
+  - apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: second
+`
+		_, err := Parse(strings.NewReader(input))
+		edgeManifestError(t, err, "VAR-PLAN-0003: document 1: cannot decode resource header: yaml: unmarshal errors:\n  line 8: mapping key \"items\" already defined at line 3")
+	})
+	t.Run("explicit items beside a merge key still parse", func(t *testing.T) {
+		input := `extra: &extra
+  metadata:
+    name: ignored
+apiVersion: v1
+kind: List
+<<: *extra
+items:
+  - apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: explicit
+`
+		got, err := Parse(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("Parse() error = %v", err)
+		}
+		want := []Ingress{{APIVersion: "networking.k8s.io/v1", Kind: "Ingress", Name: "explicit"}}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("Parse() = %#v, want %#v", got, want)
+		}
+	})
+	t.Run("merge keys outside a List still parse", func(t *testing.T) {
+		input := `defaults: &defaults
+  namespace: prod
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  <<: *defaults
+  name: merged
+`
+		got, err := Parse(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("Parse() error = %v", err)
+		}
+		want := []Ingress{{APIVersion: "networking.k8s.io/v1", Kind: "Ingress", Namespace: "prod", Name: "merged"}}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("Parse() = %#v, want %#v", got, want)
+		}
+	})
+}
+
 // TestParseIngressClassSources covers the two ways an Ingress declares its
 // class: spec.ingressClassName and the legacy kubernetes.io/ingress.class
 // annotation. The parser keeps them apart; the planner accepts either one
@@ -618,4 +697,20 @@ func TestParseSizeLimitEdges(t *testing.T) {
 		_, err := Parse(strings.NewReader(content))
 		edgeManifestError(t, err, "VAR-PLAN-0003: manifest input exceeds the 8388608-byte limit")
 	})
+}
+
+// Source: the YAML 1.2 specification (aliases). A List whose items are not a
+// literal list would otherwise parse to nothing.
+func TestParseRefusesNonLiteralListItems(t *testing.T) {
+	for _, input := range []string{
+		"apiVersion: v1\nkind: List\nbase: &b []\nitems: *b\n",
+		"apiVersion: v1\nkind: List\nitems: none\n",
+	} {
+		if _, err := Parse(strings.NewReader(input)); err == nil {
+			t.Fatalf("parsed %q without error", input)
+		}
+	}
+	if _, err := Parse(strings.NewReader("apiVersion: v1\nkind: List\nitems:\n")); err != nil {
+		t.Fatalf("null items: %v", err)
+	}
 }

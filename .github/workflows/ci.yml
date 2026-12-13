@@ -53,6 +53,7 @@ jobs:
           check_package internal/plan 90
           check_package internal/compare 90
           check_package internal/ingress 90
+          check_package internal/gateway 90
           check_package internal/endpoint 90
           check_package internal/redact 90
           check_package internal/probe 85

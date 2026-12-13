@@ -1,0 +1,39 @@
+# Source: Gateway API v1 specification, HTTPRoute
+# (https://gateway-api.sigs.k8s.io/reference/spec/): an export that mixes an
+# HTTPRoute with objects varco does not plan.
+# VERIFY: expectations written from the spec, not captured from real
+# ingress2gateway output (ingress2gateway is not available offline).
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: shop
+  name: cart
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  namespace: shop
+  name: cart
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: shop
+  name: cart
+spec:
+  hostnames:
+    - shop.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /cart
+      backendRefs:
+        - name: cart
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  namespace: shop
+  name: allow-cart

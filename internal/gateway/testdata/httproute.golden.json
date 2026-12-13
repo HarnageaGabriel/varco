@@ -1,0 +1,122 @@
+{
+  "resources": [
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "HTTPRoute",
+      "namespace": "prod",
+      "name": "checkout",
+      "httpRoute": {
+        "hostnames": [
+          "shop.example.com"
+        ],
+        "parentRefs": [
+          {
+            "name": "edge",
+            "sectionName": "https"
+          }
+        ],
+        "rules": [
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "PathPrefix",
+                  "value": "/checkout"
+                },
+                "headers": [
+                  {
+                    "name": "x-canary",
+                    "value": "true"
+                  }
+                ],
+                "queryParams": [
+                  {
+                    "name": "session",
+                    "value": "sticky"
+                  }
+                ],
+                "method": "GET"
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestHeaderModifier",
+                "requestHeaderModifier": {
+                  "set": [
+                    {
+                      "name": "x-forwarded-host",
+                      "value": "shop.example.com"
+                    }
+                  ],
+                  "add": [
+                    {
+                      "name": "x-trace",
+                      "value": "varco"
+                    }
+                  ],
+                  "remove": [
+                    "x-debug"
+                  ]
+                }
+              },
+              {
+                "type": "URLRewrite",
+                "urlRewrite": {
+                  "hostname": "internal.example.com",
+                  "path": {
+                    "type": "ReplacePrefixMatch",
+                    "value": "/v2"
+                  }
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "checkout",
+                "port": 8080,
+                "weight": 90
+              },
+              {
+                "name": "checkout-canary",
+                "port": 8080,
+                "weight": 10
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "Exact",
+                  "value": "/legacy"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestRedirect",
+                "requestRedirect": {
+                  "scheme": "https",
+                  "hostname": "shop.example.com",
+                  "port": 443,
+                  "path": {
+                    "type": "ReplaceFullPath",
+                    "value": "/checkout"
+                  },
+                  "statusCode": 301
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "checkout",
+                "port": 8080
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "skipped": []
+}
