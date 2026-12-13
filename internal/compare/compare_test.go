@@ -81,11 +81,16 @@ func TestResultsCacheHeaders(t *testing.T) {
 
 // Source: GitHub issue #113. A changed intermediate chain is a
 // certificate.chain difference under VAR-CMP-0005 while the leaf fields stay
-// equal; identical chains emit nothing.
+// equal; identical chains emit nothing. A self-signed root sent or omitted is
+// not a difference, but a self-signed leaf and the cut marker are compared.
 func TestResultsCertificateChain(t *testing.T) {
 	leaf := result.ChainCertificate{Subject: "leaf", Issuer: "intermediate", Fingerprint: "f1"}
 	intermediate := result.ChainCertificate{Subject: "intermediate", Issuer: "root", Fingerprint: "f2"}
 	other := result.ChainCertificate{Subject: "intermediate", Issuer: "root", Fingerprint: "f3"}
+	root := result.ChainCertificate{Subject: "root", Issuer: "root", Fingerprint: "f4"}
+	selfSignedLeaf := result.ChainCertificate{Subject: "self", Issuer: "self", Fingerprint: "f5"}
+	otherSelfSignedLeaf := result.ChainCertificate{Subject: "self2", Issuer: "self2", Fingerprint: "f6"}
+	marker := result.ChainCertificate{Subject: "...+3 more"}
 	with := func(chain ...result.ChainCertificate) result.Result {
 		return result.Result{StatusCode: 200, Certificate: &result.Certificate{Subject: "leaf", Issuer: "intermediate", Fingerprint: "f1", Chain: chain}}
 	}
@@ -98,6 +103,10 @@ func TestResultsCertificateChain(t *testing.T) {
 		{"changed intermediate", with(leaf, intermediate), with(leaf, other), 1},
 		{"dropped intermediate", with(leaf, intermediate), with(leaf), 1},
 		{"reordered chain", with(leaf, intermediate), with(intermediate, leaf), 1},
+		{"root present vs absent", with(leaf, intermediate, root), with(leaf, intermediate), 0},
+		{"root absent vs present", with(leaf, intermediate), with(leaf, intermediate, root), 0},
+		{"self-signed leaf changed", with(selfSignedLeaf), with(otherSelfSignedLeaf), 1},
+		{"cut marker kept", with(leaf, intermediate, marker), with(leaf, intermediate), 1},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

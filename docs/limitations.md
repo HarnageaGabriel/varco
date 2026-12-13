@@ -300,6 +300,10 @@ subject, issuer and SHA-256 fingerprint per certificate, bounded like the
 leaf fields ([`internal/probe/probe.go`](../internal/probe/probe.go),
 `captureCertificateChain`) - and compared as `certificate.chain`, so a
 changed intermediate certificate is observable even when the leaf is equal.
+The comparison skips self-signed certificates after the leaf (subject equals
+issuer): clients ignore a server-sent trust anchor, so a root sent or omitted
+is not reported. The capture keeps the full chain as sent; a self-signed leaf
+is still compared and the `...+N more` cut marker is never dropped.
 
 **Rate limiting is always on** and requests go only to the endpoints the user
 names ([ADR 0003](adr/0003-probe-safety.md)).

@@ -200,6 +200,11 @@ shorthand: match them exactly, for example `field: probe.timeout`.
 `certificate.chain` covers the peer certificate chain in handshake order
 (subject, issuer and SHA-256 fingerprint per certificate), so a changed
 intermediate certificate is a difference even when the leaf fields are equal.
+Self-signed certificates after the leaf (subject equals issuer) are skipped in
+the comparison: clients ignore a server-sent trust anchor, so a root sent or
+omitted is not reported. The capture keeps the full chain as sent, a
+self-signed leaf is still compared, and the `...+N more` cut marker is never
+dropped.
 
 The compared response headers are `access-control-allow-credentials`,
 `access-control-allow-headers`, `access-control-allow-methods`,
