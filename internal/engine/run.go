@@ -116,10 +116,11 @@ func normalizeBodyPolicy(bodyPolicy compare.BodyPolicy) compare.BodyPolicy {
 
 // Run executes every case against both endpoints and returns a versioned
 // report. Cases are sorted by the plan's order key, so the report never depends
-// on completion order. A probe failure on both sides, or any probe error other
-// than a timeout or TLS handshake failure, makes its case INCONCLUSIVE
-// (VAR-NET-0001); a timeout or handshake failure on exactly one side makes it
-// DIFFERENT (VAR-CMP-0008). In every case the run continues; context
+// on completion order. A probe failure on both sides, a failing side that
+// answered an earlier repeat, or any probe error other than a timeout or TLS
+// handshake failure makes its case INCONCLUSIVE (VAR-NET-0001); a timeout or
+// handshake failure on exactly one side that never answered makes it DIFFERENT
+// (VAR-CMP-0008). In every case the run continues; context
 // cancellation stops scheduling and reports the remaining cases as skipped.
 func Run(ctx context.Context, config RunConfig, clk clock.Clock, probeFn ProbeFunc) (model.RunReport, error) {
 	if err := ValidateRate(config.Rate); err != nil {
@@ -247,12 +248,13 @@ type probeFailure struct {
 // runCase probes the old and new endpoints back to back for one case, Repeat
 // times each. Both endpoints are always attempted, even when the first fails. A
 // cancellation of the run context makes the case a skipped case. When exactly
-// one side fails with a timeout or a TLS handshake error the case is DIFFERENT
-// (VAR-CMP-0008), because the other side answered and the failure is the
-// observed behavior of the failing side. Two failed sides, or any other probe
-// error, stay INCONCLUSIVE (VAR-NET-0001). A field that differs between repeated
-// observations of one endpoint is unstable, and an unstable status makes the
-// case INCONCLUSIVE.
+// one side fails with a timeout or a TLS handshake error without having answered
+// any repeat, the case is DIFFERENT (VAR-CMP-0008), because the other side
+// answered every repeat and the failure is the observed behavior of the failing
+// side. Two failed sides, a failing side that answered an earlier repeat, or
+// any other probe error stay INCONCLUSIVE (VAR-NET-0001). A field that differs
+// between repeated observations of one endpoint is unstable, and an unstable
+// status makes the case INCONCLUSIVE.
 func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limiter *rateLimiter, probeFn ProbeFunc) (model.Evaluation, error) {
 	targets := []endpoint.Endpoint{config.Old.ForScheme(item.Scheme), config.New.ForScheme(item.Scheme)}
 	labels := []string{model.EndpointOld, model.EndpointNew}
@@ -296,10 +298,10 @@ func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limite
 		return inconclusiveProbeEvaluation(item, *failures[0])
 	}
 	if failures[0] != nil {
-		return oneSidedProbeEvaluation(item, model.EndpointOld, *failures[0], observations[1], config)
+		return oneSidedProbeEvaluation(item, model.EndpointOld, *failures[0], observations[0], observations[1], config)
 	}
 	if failures[1] != nil {
-		return oneSidedProbeEvaluation(item, model.EndpointNew, *failures[1], observations[0], config)
+		return oneSidedProbeEvaluation(item, model.EndpointNew, *failures[1], observations[1], observations[0], config)
 	}
 	unstable := model.Unstable{
 		Old: unstableFields(item.Path, observations[0]),
@@ -323,12 +325,17 @@ func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limite
 }
 
 // oneSidedProbeEvaluation reports a case where exactly one endpoint failed a
-// probe and the other answered. A timeout or TLS handshake failure on one side
-// is a difference (VAR-CMP-0008) because the other side's answer proves the
-// request reached a working endpoint; the failing side is the observed
-// behavior. Any other probe error stays INCONCLUSIVE with VAR-NET-0001: it may
-// be a transient network fault rather than a behavioral difference.
-func oneSidedProbeEvaluation(item model.ProbeCase, side string, failure probeFailure, answered []result.Result, config RunConfig) (model.Evaluation, error) {
+// probe and the other answered every repeat. A timeout or TLS handshake failure
+// on a side that produced no successful observation at all is a difference
+// (VAR-CMP-0008) because the other side's answer proves the request reached a
+// working endpoint; the failing side is the observed behavior. A side that
+// answered an earlier repeat before failing is instability of that endpoint,
+// and any other probe error stays INCONCLUSIVE with VAR-NET-0001: it may be a
+// transient network fault rather than a behavioral difference.
+func oneSidedProbeEvaluation(item model.ProbeCase, side string, failure probeFailure, failed, answered []result.Result, config RunConfig) (model.Evaluation, error) {
+	if len(failed) > 0 {
+		return inconclusiveProbeEvaluation(item, failure)
+	}
 	field, ok := oneSidedFailureField(failure.err)
 	if !ok {
 		return inconclusiveProbeEvaluation(item, failure)

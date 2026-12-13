@@ -28,6 +28,10 @@ field of `probe.timeout` or `probe.handshake`. The failing side's value is
 `timeout` or `TLS handshake failure`; the answering side's value is its status.
 The difference goes through `policy.Evaluate`, so an exceptions file accepts it
 with `match.field: probe.timeout` or `probe.handshake` like any other field.
+With `--repeat` greater than 1, this applies only when the failing side produced
+no successful observation at all in the case and the other side answered every
+repeat; a side that answered an earlier repeat and then failed is instability of
+that endpoint, so the case stays `INCONCLUSIVE` with `VAR-NET-0001`.
 
 **Every other probe error stays inconclusive.** Two failed sides, a
 non-timeout/non-handshake I/O error, or a diagnostic error keeps the case

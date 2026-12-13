@@ -286,8 +286,11 @@ Skipped cases (a cancelled run, or one dropped by `--max-requests`) are
 probed for a case, even when the first one fails. When exactly one endpoint
 answers and the other fails with a timeout or a TLS handshake error, the case is
 `DIFFERENT` with `VAR-CMP-0008` and a `probe.timeout` or `probe.handshake`
-difference ([ADR 0013](adr/0013-one-sided-probe-failure.md)). Two failed sides,
-or any other probe error, stay `INCONCLUSIVE` with `VAR-NET-0001`.
+difference ([ADR 0013](adr/0013-one-sided-probe-failure.md)). With `--repeat`
+greater than 1, the failing side must have produced no successful observation at
+all while the other side answered every repeat; a side that answered an earlier
+repeat and then failed stays `INCONCLUSIVE` with `VAR-NET-0001`. Two failed
+sides, or any other probe error, stay `INCONCLUSIVE` with `VAR-NET-0001`.
 
 ### Coverage
 
