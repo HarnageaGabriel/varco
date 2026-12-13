@@ -21,6 +21,71 @@ needs the per-scheme flags (`--old-http`, `--new-http`, `--old-https`,
 `--new-https`), so extend the run step for that setup. The workflows of this
 repository live in `.github/workflows/` and are not affected by the example.
 
+## The composite action (one `uses:`)
+
+The root [action.yml](../action.yml) is a composite action that wraps the same
+download, verify, plan, compare and gate steps in a single `uses:`.
+[examples/github-actions/varco-action.yml](../examples/github-actions/varco-action.yml)
+calls it: check out the repository, then one step with the two endpoints. The
+calling workflow needs `contents: read` (the example sets it) and nothing else;
+the action uses the job's default `github.token` to download the release and
+verify its attestation, reads no other secret and writes no credential.
+
+| Input | Default | What it is |
+|---|---|---|
+| `old` | required | Old endpoint address (`IP`, or `IP:port`). |
+| `new` | required | New endpoint address (`IP`, or `IP:port`). |
+| `manifests` | `manifests` | Path to the Ingress manifests the plan is derived from. |
+| `exceptions` | `varco/exceptions.yaml` | Path to the accepted-difference policy file. |
+| `version` | `v0.1.3` | The pinned varco release tag to download and verify. |
+| `allow-inconclusive` | `false` | Opt in to passing the gate on `INCONCLUSIVE`. |
+| `token` | the job's `GITHUB_TOKEN` | Token for the release download and attestation. |
+
+| Output | What it is |
+|---|---|
+| `exit-code` | The `varco run` exit code (0-4), or `none` if it did not run. |
+| `verdict` | `EQUIVALENT`, `DIFFERENT`, `INCONCLUSIVE`, or `ERROR`. |
+| `report` | Path to the JSON report (`report.json`), empty if the run wrote none. |
+
+The action verifies the sha256 checksum and the build attestation before it
+extracts the archive, exactly like the inline example, and gates on the same
+exit codes. It writes the table report to the job summary and uploads the JSON
+report as the `varco-report` artifact. Like the inline example it runs
+`varco run` twice, once per output format.
+
+The action runs on Linux X64 runners only (`ubuntu-*`) and fails early on any
+other runner. `old` and `new` apply to both schemes: an `IP:port` address is
+probed over http and https alike. Per-scheme endpoints are not exposed by the
+action; for a plan that mixes schemes on different ports, use the inline
+example with the per-scheme flags.
+
+### Allowing INCONCLUSIVE in the action
+
+`allow-inconclusive` defaults to `false`: an unobserved case is a finding, not a
+pass, for the reasons in the [exit-code policy](#exit-code-policy). Set it to
+`true` to pass the gate on exit code 3 with a warning; a proven `DIFFERENT`
+(exit code 1) still fails. The `verdict` and `exit-code` outputs still report
+`INCONCLUSIVE` and `3`, so a green run is not silently trusted.
+
+### Cross-repository token
+
+The action downloads the release from `HarnageaGabriel/varco` and verifies its
+attestation with the `token` input, which defaults to the job's own
+`GITHUB_TOKEN`. That token reads the public varco release, so the action works
+from another repository without extra setup. For a release in a private
+repository, pass a `token` with read access to it:
+
+```yaml
+      - uses: HarnageaGabriel/varco@<tag or commit SHA>
+        with:
+          old: ${{ inputs.old_ip }}
+          new: ${{ inputs.new_ip }}
+          token: ${{ secrets.VARCO_READ_TOKEN }}
+```
+
+In your own repository, reference the action by a pinned tag or commit SHA that
+contains `action.yml`, not by `./` as the in-repository example does.
+
 ## What the example does
 
 | Step | What it does |
@@ -152,8 +217,8 @@ is the quick way to review a plan before it touches the endpoints.
 - Every third-party action is pinned by commit SHA with the version in a
   comment; the example passes `actionlint`.
 - The job asks for `contents: read` and nothing else.
-- `GH_TOKEN` is the job's own `GITHUB_TOKEN`; the example reads no secret
-  and writes no credential.
+- `GH_TOKEN` is the job's own `GITHUB_TOKEN`; the example uses no other
+  secret and writes no credential.
 - varco applies its own rate limit (`--rate 5` requests per second across
   both endpoints by default) and redacts sensitive values in the report;
   `--show-sensitive` is not used.
