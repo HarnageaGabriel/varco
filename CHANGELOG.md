@@ -25,7 +25,7 @@ Silent-failure release. varco now looks at the behaviors that usually break unno
 ### Fixed
 
 - A run that observed no case is INCONCLUSIVE (exit code 3), no longer EQUIVALENT; `varco plan` warns when it produces no cases.
-- A `kind: List` manifest whose items come from a YAML merge key is refused instead of silently planning nothing from it.
+- A `kind: List` manifest whose items come from a YAML merge key or alias is refused instead of silently planning nothing from it.
 
 ## [0.1.3] - 2026-12-09
 
