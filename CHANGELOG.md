@@ -4,6 +4,29 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-13
+
+Silent-failure release. varco now looks at the behaviors that usually break unnoticed in an ingress-nginx migration: WebSocket upgrades, one-sided timeouts and TLS handshake failures, actual-request CORS, caching headers and the certificate chain. Verdict change to note: some runs that were EQUIVALENT or INCONCLUSIVE can now be DIFFERENT (see Changed), and plans contain more cases.
+
+### Added
+
+- Add the `websocket-handshake` case family: the WebSocket upgrade handshake is compared between old and new. No WebSocket frame is sent.
+- Add the `cors-actual` case family: a `GET` with `Origin`, so the CORS headers of the actual request are compared, not only the preflight.
+- Compare the peer certificate chain (`certificate.chain`); root certificates sent by a server are ignored.
+- Explain `redirect-annotation` and `app-root` differences in the run report.
+- Warn when the ingress-nginx ConfigMap sets proxy timeout or retry keys, which varco shows but cannot probe.
+- Add a composite GitHub Action (`uses: HarnageaGabriel/varco@v0.1.4`): verified download, plan, compare and gate.
+
+### Changed
+
+- A timeout or TLS handshake failure on only one endpoint is reported as a difference (`VAR-CMP-0008`) instead of an inconclusive case; both endpoints are always probed.
+- The `Vary` and `Cache-Control` response headers are compared; a run that differs only there is now DIFFERENT.
+
+### Fixed
+
+- A run that observed no case is INCONCLUSIVE (exit code 3), no longer EQUIVALENT; `varco plan` warns when it produces no cases.
+- A `kind: List` manifest whose items come from a YAML merge key or alias is refused instead of silently planning nothing from it.
+
 ## [0.1.3] - 2026-12-09
 
 Report and reproducibility release. The run report now carries the plan warnings and records the provenance of a run, and the release workflow itself rebuilds the tag to verify reproducibility. All report changes are additive.
@@ -101,7 +124,8 @@ The first pre-alpha release of varco; command output formats, JSON schemas and f
 - Harden `varco diff` request handling: request targets are sent verbatim (no re-escaping of `%2F`, `?`, `//`), probes ignore proxies, do not decompress, accept TLS 1.0+, hash the whole body, and refuse CR/LF/control bytes, invalid header names/values, `Host`/`Content-Length`/`Transfer-Encoding`/`Trailer`/`Connection` headers and more credential headers (`X-Api-Key`, `X-Auth-Token`, `Private-Token`, `Api-Key`).
 - Harden `varco diff` response probing: cap header blocks at 64 KiB, skip up to eight informational responses, capture trailers, default non-positive probe timeouts to 10 seconds, and cap body hashing at a configurable 256 MiB default. SNI now defaults without the Host port and rejects port-bearing values; invalid paths are redacted in errors, and cancellation takes precedence over probe failures.
 
-[Unreleased]: https://github.com/HarnageaGabriel/varco/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/HarnageaGabriel/varco/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/HarnageaGabriel/varco/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/HarnageaGabriel/varco/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/HarnageaGabriel/varco/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/HarnageaGabriel/varco/compare/v0.1.0...v0.1.1
