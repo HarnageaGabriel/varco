@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HarnageaGabriel/varco/internal/clock"
 	"github.com/HarnageaGabriel/varco/internal/diag"
 	"github.com/HarnageaGabriel/varco/internal/result"
 )
@@ -571,6 +572,27 @@ func TestDoTimeout(t *testing.T) {
 	request := base(t, server, "http")
 	request.Timeout = 100 * time.Millisecond
 	if _, err := Do(context.Background(), request); !errors.Is(err, os.ErrDeadlineExceeded) && !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+type stubDeadlineContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c stubDeadlineContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func TestIOFailurePassedDeadlineIsTimeout(t *testing.T) {
+	ctx := stubDeadlineContext{Context: context.Background(), deadline: clock.Real{}.Now().Add(-time.Second)}
+	if err := ioFailure(ctx, "192.0.2.1:80", "", errInvalidResponseBody); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestIOFailureFutureDeadlineKeepsError(t *testing.T) {
+	ctx := stubDeadlineContext{Context: context.Background(), deadline: clock.Real{}.Now().Add(time.Hour)}
+	if err := ioFailure(ctx, "192.0.2.1:80", "read response", errInvalidResponseBody); !errors.Is(err, errInvalidResponseBody) || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err=%v", err)
 	}
 }

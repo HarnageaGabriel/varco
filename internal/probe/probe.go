@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/HarnageaGabriel/varco/internal/clock"
 	"github.com/HarnageaGabriel/varco/internal/diag"
 	"github.com/HarnageaGabriel/varco/internal/endpoint"
 	"github.com/HarnageaGabriel/varco/internal/result"
@@ -553,7 +554,15 @@ func validToken(s string) bool {
 // own error when it is already done. Cancellation and deadlines must surface as
 // such rather than as a closed connection or a bare socket error.
 func ioFailure(ctx context.Context, endpointName, stage string, err error) error {
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	ctxErr := ctx.Err()
+	// The socket deadline can fire before the context's own timer, so a
+	// passed deadline is a timeout even while ctx.Err() is still nil.
+	if ctxErr == nil {
+		if deadline, ok := ctx.Deadline(); ok && !(clock.Real{}).Now().Before(deadline) {
+			ctxErr = context.DeadlineExceeded
+		}
+	}
+	if ctxErr != nil {
 		err = ctxErr
 	}
 	if stage == "" {
