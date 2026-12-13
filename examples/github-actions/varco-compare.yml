@@ -42,24 +42,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p dist
-          gh release download $VARCO_TAG --repo $VARCO_REPO --pattern $VARCO_ARCHIVE --pattern checksums.txt --dir dist
+          gh release download "$VARCO_TAG" --repo "$VARCO_REPO" --pattern "$VARCO_ARCHIVE" --pattern checksums.txt --dir dist
 
       - name: Verify the sha256 checksum
         run: |
           cd dist
-          sha256sum --ignore-missing --status -c checksums.txt
-          echo 'sha256 checksum verified for '$VARCO_ARCHIVE
+          line=$(grep -E "^[0-9a-f]{64} [ *]${VARCO_ARCHIVE}\$" checksums.txt) || {
+            echo "::error::checksums.txt has no checksum line for $VARCO_ARCHIVE"
+            exit 1
+          }
+          printf '%s\n' "$line" | sha256sum --status -c - || {
+            echo '::error::sha256 checksum mismatch for the release archive'
+            exit 1
+          }
+          echo "sha256 checksum verified for $VARCO_ARCHIVE"
 
       - name: Verify the build attestation
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          gh attestation verify $VARCO_ARCHIVE --repo $VARCO_REPO
+          gh attestation verify "$VARCO_ARCHIVE" --repo "$VARCO_REPO" \
+            --signer-workflow HarnageaGabriel/varco/.github/workflows/release.yml \
+            --source-ref "refs/tags/$VARCO_TAG"
 
       - name: Extract varco
         run: |
-          tar -xzf dist/$VARCO_ARCHIVE -C dist
+          tar -xzf "dist/$VARCO_ARCHIVE" -C dist
           chmod +x dist/varco
 
       - name: Print the varco version
@@ -88,14 +97,14 @@ jobs:
         run: |
           code=0
           dist/varco run --plan plan.json --old "$OLD_IP" --new "$NEW_IP" --exceptions "$EXCEPTIONS" --format json --output report.json || code=$?
-          echo exit_code=$code >> $GITHUB_OUTPUT
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
 
       - name: Compare the endpoints and write the table report
         id: table
         run: |
           code=0
           dist/varco run --plan plan.json --old "$OLD_IP" --new "$NEW_IP" --exceptions "$EXCEPTIONS" --format table --output report.txt || code=$?
-          echo exit_code=$code >> $GITHUB_OUTPUT
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
 
       - name: Write the job summary
         if: always()
@@ -103,9 +112,9 @@ jobs:
           {
             echo '### varco compare'
             echo
-            echo 'old endpoint: '$OLD_IP
-            echo 'new endpoint: '$NEW_IP
-            echo 'exit code: '${{ steps.compare.outputs.exit_code }}
+            echo "old endpoint: $OLD_IP"
+            echo "new endpoint: $NEW_IP"
+            echo "exit code: ${{ steps.compare.outputs.exit_code }}"
             echo
             echo '```text'
             if [ -f report.txt ]; then
@@ -114,7 +123,7 @@ jobs:
               echo 'varco wrote no table report'
             fi
             echo '```'
-          } >> $GITHUB_STEP_SUMMARY
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the JSON report
         if: always()
