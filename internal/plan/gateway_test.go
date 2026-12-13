@@ -2,6 +2,8 @@ package plan_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"math/rand"
 	"reflect"
 	"strings"
@@ -785,5 +787,270 @@ func TestGatewayMixedOrderIndependence(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// manyHostnames returns n distinct concrete hostnames.
+func manyHostnames(n int) []string {
+	hostnames := make([]string, n)
+	for index := range hostnames {
+		hostnames[index] = fmt.Sprintf("h%d.example.com", index)
+	}
+	return hostnames
+}
+
+// manyMatches returns n distinct Exact matches.
+func manyMatches(n int) []gateway.Match {
+	matches := make([]gateway.Match, n)
+	for index := range matches {
+		matches[index] = pathMatch("Exact", fmt.Sprintf("/p%d", index))
+	}
+	return matches
+}
+
+// TestGatewayCaseBound proves the (host, match) pair bound: an input above it
+// is refused whole with a VAR-PLAN-0003 error naming the route, exactly at it
+// still plans, listener-hostname fan-out counts too, and the named route does
+// not depend on the input order.
+func TestGatewayCaseBound(t *testing.T) {
+	big := &gateway.HTTPRoute{Hostnames: manyHostnames(101), Rules: []gateway.Rule{{Matches: manyMatches(100)}}}
+	result := plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeResource("big", big)}})
+	if result.Err == nil {
+		t.Fatal("10100 (host, match) pairs did not trip the bound")
+	}
+	var diagnostic *diag.Error
+	if !errors.As(result.Err, &diagnostic) || diagnostic.Diagnostic.Code != diag.CodePlanManifest {
+		t.Fatalf("err = %v, want a VAR-PLAN-0003 diagnostic", result.Err)
+	}
+	if !strings.Contains(result.Err.Error(), "ns/big") {
+		t.Fatalf("bound error does not name the route: %v", result.Err)
+	}
+	if len(result.Cases) != 0 {
+		t.Fatalf("bound error still planned %d cases", len(result.Cases))
+	}
+
+	atBound := &gateway.HTTPRoute{Hostnames: manyHostnames(100), Rules: []gateway.Rule{{Matches: manyMatches(100)}}}
+	result = plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeResource("bound", atBound)}})
+	if result.Err != nil {
+		t.Fatalf("exactly 10000 pairs tripped the bound: %v", result.Err)
+	}
+	if len(routeCases(result)) == 0 {
+		t.Fatal("the at-bound input planned no cases")
+	}
+
+	listeners := make([]gateway.Listener, 101)
+	for index := range listeners {
+		listeners[index] = gateway.Listener{Name: fmt.Sprintf("l%d", index), Hostname: fmt.Sprintf("h%d.example.com", index), Port: 80, Protocol: "HTTP"}
+	}
+	fanout := &gateway.HTTPRoute{ParentRefs: []gateway.ParentRef{{Name: "edge"}}, Rules: []gateway.Rule{{Matches: manyMatches(100)}}}
+	result = plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeResource("fanout", fanout), gatewayResource("edge", listeners...)}})
+	if result.Err == nil {
+		t.Fatal("listener-hostname fan-out above the bound did not trip it")
+	}
+
+	routeA := routeResource("a", &gateway.HTTPRoute{Hostnames: manyHostnames(60), Rules: []gateway.Rule{{Matches: manyMatches(100)}}})
+	routeB := routeResource("b", &gateway.HTTPRoute{Hostnames: manyHostnames(60), Rules: []gateway.Rule{{Matches: manyMatches(100)}}})
+	forward := plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeA, routeB}})
+	reversed := plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeB, routeA}})
+	if forward.Err == nil || reversed.Err == nil {
+		t.Fatal("two 6000-pair routes did not trip the bound")
+	}
+	if forward.Err.Error() != reversed.Err.Error() {
+		t.Fatalf("bound error depends on input order: %q vs %q", forward.Err, reversed.Err)
+	}
+}
+
+// TestGatewayCatchAll proves a rule marks its host catch-all only when it really
+// serves every unknown path: a method, header or query restriction disqualifies
+// the match, a rejected rule never marks catch-all, and the omitted path, type
+// and value defaults (PathPrefix /) do.
+func TestGatewayCatchAll(t *testing.T) {
+	zero := 0
+	rootPath := &gateway.PathMatch{Type: "PathPrefix", Value: "/"}
+	tests := []struct {
+		name          string
+		rule          gateway.Rule
+		wantUnmatched bool
+	}{
+		{"PathPrefix root", gateway.Rule{Matches: []gateway.Match{pathMatch("PathPrefix", "/")}}, false},
+		{"no matches", gateway.Rule{}, false},
+		{"nil path", gateway.Rule{Matches: []gateway.Match{{}}}, false},
+		{"empty type and value", gateway.Rule{Matches: []gateway.Match{{Path: &gateway.PathMatch{}}}}, false},
+		{"empty value", gateway.Rule{Matches: []gateway.Match{pathMatch("PathPrefix", "")}}, false},
+		{"method restricted", gateway.Rule{Matches: []gateway.Match{{Path: rootPath, Method: "GET"}}}, true},
+		{"header restricted", gateway.Rule{Matches: []gateway.Match{{Path: rootPath, Headers: []gateway.HeaderMatch{{Name: "x-canary", Value: "true"}}}}}, true},
+		{"query restricted", gateway.Rule{Matches: []gateway.Match{{Path: rootPath, QueryParams: []gateway.QueryParamMatch{{Name: "session", Value: "sticky"}}}}}, true},
+		{"unsupported filter", gateway.Rule{Matches: []gateway.Match{pathMatch("PathPrefix", "/")}, Filters: []gateway.Filter{{Type: "RequestHeaderModifier", RequestHeaderModifier: &gateway.HeaderModifier{}}}}, true},
+		{"zero weight backends", gateway.Rule{Matches: []gateway.Match{pathMatch("PathPrefix", "/")}, BackendRefs: []gateway.BackendRef{{Name: "app", Weight: &zero}}}, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			route := &gateway.HTTPRoute{Hostnames: []string{"app.example.com"}, Rules: []gateway.Rule{test.rule}}
+			result := plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeResource("route", route)}})
+			unmatched := false
+			for _, item := range result.Cases {
+				if item.Family == plan.FamilyUnmatchedRoute {
+					unmatched = true
+				}
+			}
+			if unmatched != test.wantUnmatched {
+				t.Fatalf("unmatched-route present = %v, want %v", unmatched, test.wantUnmatched)
+			}
+		})
+	}
+}
+
+// TestGatewayTLSModeDefault proves an HTTPS listener whose tls.mode is omitted
+// (nil tls or an empty mode) is Terminate, the Gateway API default: it plans
+// HTTPS with SNI and the plain-HTTP redirect.
+func TestGatewayTLSModeDefault(t *testing.T) {
+	for _, tls := range []*gateway.TLS{nil, {}} {
+		listener := gateway.Listener{Name: "https", Hostname: "app.example.com", Port: 443, Protocol: "HTTPS", TLS: tls}
+		route := singleMatchRoute("app.example.com", pathMatch("PathPrefix", "/api"))
+		route.ParentRefs = []gateway.ParentRef{{Name: "edge"}}
+		result := plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeResource("route", route), gatewayResource("edge", listener)}})
+		cases := routeCases(result)
+		if len(cases) == 0 {
+			t.Fatalf("omitted TLS mode planned no cases; findings: %#v", result.Unsupported)
+		}
+		redirects := 0
+		for _, item := range cases {
+			if item.Family == plan.FamilyHTTPRedirect {
+				redirects++
+				continue
+			}
+			if item.Scheme != plan.SchemeHTTPS || item.SNI != "app.example.com" {
+				t.Fatalf("omitted TLS mode case = %#v, want HTTPS with SNI", item)
+			}
+		}
+		if redirects == 0 {
+			t.Fatal("omitted TLS mode planned no plain-HTTP redirect")
+		}
+	}
+}
+
+// TestGatewayInvalidHostname proves an empty hostname, a bare wildcard, or a
+// hostname with a space, slash or control byte is a VAR-PLAN-0003 finding and
+// never a case, while a valid sibling hostname still plans.
+func TestGatewayInvalidHostname(t *testing.T) {
+	route := &gateway.HTTPRoute{
+		Hostnames: []string{"", "*", "bad host", "bad/host", "bad\x00host", "ok.example.com"},
+		Rules:     []gateway.Rule{{Matches: []gateway.Match{pathMatch("Exact", "/ok")}}},
+	}
+	result := plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeResource("route", route)}})
+	manifest := 0
+	for _, finding := range result.Unsupported {
+		if finding.Code == diag.CodePlanManifest {
+			manifest++
+		}
+	}
+	if manifest != 5 {
+		t.Fatalf("VAR-PLAN-0003 findings = %d, want 5; findings: %#v", manifest, result.Unsupported)
+	}
+	cases := routeCases(result)
+	if len(cases) == 0 {
+		t.Fatal("the valid sibling hostname planned no cases")
+	}
+	for _, item := range cases {
+		if item.Host != "ok.example.com" {
+			t.Fatalf("invalid hostname planned a case: %#v", item)
+		}
+	}
+}
+
+// TestGatewayDuplicateGateway proves two Gateway resources with the same
+// namespace/name are reported and none of them is used, order-independently:
+// the route falls back to plain HTTP without a redirect.
+func TestGatewayDuplicateGateway(t *testing.T) {
+	route := singleMatchRoute("app.example.com", pathMatch("PathPrefix", "/api"))
+	route.ParentRefs = []gateway.ParentRef{{Name: "edge"}}
+	httpEdge := gatewayResource("edge", httpListener("http"))
+	httpsEdge := gatewayResource("edge", httpsListener("https", "app.example.com"))
+	resources := []gateway.Resource{routeResource("route", route), httpEdge, httpsEdge}
+	result := plan.Build(nil, plan.Options{GatewayResources: resources})
+	named := false
+	for _, warning := range result.Warnings {
+		if warning.Code == diag.CodePlanUnsupportedKind && strings.Contains(warning.Message, "ns/edge") && strings.Contains(warning.Message, "more than once") {
+			named = true
+		}
+	}
+	if !named {
+		t.Fatalf("duplicate Gateway not reported; warnings: %#v", result.Warnings)
+	}
+	for _, item := range routeCases(result) {
+		if item.Scheme != plan.SchemeHTTP || item.Family == plan.FamilyHTTPRedirect {
+			t.Fatalf("a duplicate Gateway was still used: %#v", item)
+		}
+	}
+	reversed := []gateway.Resource{httpsEdge, httpEdge, routeResource("route", route)}
+	first, err := renderPlanJSON(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := renderPlanJSON(plan.Build(nil, plan.Options{GatewayResources: reversed}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatal("the duplicate-Gateway plan depends on the input order")
+	}
+}
+
+// TestGatewayMissingParentRefWarning proves a parentRef naming a Gateway that is
+// not in the input gets its own warning even when another parentRef resolves.
+func TestGatewayMissingParentRefWarning(t *testing.T) {
+	route := singleMatchRoute("app.example.com", pathMatch("PathPrefix", "/api"))
+	route.ParentRefs = []gateway.ParentRef{{Name: "absent"}, {Name: "edge"}}
+	resources := []gateway.Resource{routeResource("route", route), gatewayResource("edge", httpListener("http"))}
+	result := plan.Build(nil, plan.Options{GatewayResources: resources})
+	named := false
+	for _, warning := range result.Warnings {
+		if warning.Code == diag.CodePlanUnsupportedKind && strings.Contains(warning.Message, "absent") {
+			named = true
+		}
+	}
+	if !named {
+		t.Fatalf("the missing parentRef was not reported; warnings: %#v", result.Warnings)
+	}
+	if len(routeCases(result)) == 0 {
+		t.Fatal("the resolving parentRef planned no cases")
+	}
+}
+
+// TestGatewayDedupStructural proves cross-source dedup classifies cases
+// structurally, not by the Source label: an Ingress whose bare name collides
+// with the synthetic source stays the reference, and an Ingress whose name
+// starts with the HTTPRoute prefix is not treated as route-derived.
+func TestGatewayDedupStructural(t *testing.T) {
+	paths := []ingress.Path{{Path: "/checkout", PathType: "Prefix"}}
+	spoof := ingress.Ingress{
+		APIVersion: ingress.APIVersion, Kind: ingress.KindIngress, Name: "varco",
+		Rules: []ingress.Rule{{Host: "shop.example.com", Paths: paths}},
+	}
+	route := singleMatchRoute("shop.example.com", pathMatch("PathPrefix", "/checkout"))
+	result := plan.Build([]ingress.Ingress{spoof}, plan.Options{GatewayResources: []gateway.Resource{routeResource("converted", route)}})
+	for _, item := range result.Cases {
+		if item.Path == "/checkout" && strings.HasPrefix(item.Source.Ingress, "HTTPRoute ") {
+			t.Fatalf("the equivalent HTTPRoute case was not dropped for an Ingress named varco: %#v", item)
+		}
+	}
+
+	lookalike := ingress.Ingress{
+		APIVersion: ingress.APIVersion, Kind: ingress.KindIngress, Name: "HTTPRoute lookalike",
+		Rules: []ingress.Rule{{Host: "shop.example.com", Paths: paths}},
+	}
+	plain := ingress.Ingress{
+		APIVersion: ingress.APIVersion, Kind: ingress.KindIngress, Namespace: "ns", Name: "checkout",
+		Rules: []ingress.Rule{{Host: "shop.example.com", Paths: paths}},
+	}
+	result = plan.Build([]ingress.Ingress{plain, lookalike}, plan.Options{})
+	sources := make(map[string]bool)
+	for _, item := range result.Cases {
+		if item.Family == plan.FamilyBase && item.Path == "/checkout" {
+			sources[item.Source.Ingress] = true
+		}
+	}
+	if len(sources) != 2 {
+		t.Fatalf("the lookalike Ingress was dropped as route-derived: %v", sources)
 	}
 }

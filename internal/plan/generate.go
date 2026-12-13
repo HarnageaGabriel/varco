@@ -314,14 +314,15 @@ func (b *builder) addSyntheticCases() {
 			sni = defaultBackendHost
 		}
 		b.appendCase(Case{
-			Host:   defaultBackendHost,
-			SNI:    sni,
-			Scheme: scheme,
-			Method: MethodGet,
-			Path:   "/",
-			Family: FamilyDefaultBackend,
-			Source: Source{Ingress: syntheticIngress},
-			Note:   "an unknown host exercises the default backend and, over HTTPS, the default certificate",
+			Host:      defaultBackendHost,
+			SNI:       sni,
+			Scheme:    scheme,
+			Method:    MethodGet,
+			Path:      "/",
+			Family:    FamilyDefaultBackend,
+			Source:    Source{Ingress: syntheticIngress},
+			synthetic: true,
+			Note:      "an unknown host exercises the default backend and, over HTTPS, the default certificate",
 		})
 	}
 	var hostOrder []string
@@ -379,14 +380,15 @@ func (b *builder) addSyntheticCases() {
 			scheme, sni = SchemeHTTPS, host
 		}
 		b.appendCase(Case{
-			Host:   host,
-			SNI:    sni,
-			Scheme: scheme,
-			Method: MethodGet,
-			Path:   unmatchedRoutePath,
-			Family: FamilyUnmatchedRoute,
-			Source: Source{Ingress: syntheticIngress},
-			Note:   "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend",
+			Host:      host,
+			SNI:       sni,
+			Scheme:    scheme,
+			Method:    MethodGet,
+			Path:      unmatchedRoutePath,
+			Family:    FamilyUnmatchedRoute,
+			Source:    Source{Ingress: syntheticIngress},
+			synthetic: true,
+			Note:      "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend",
 		})
 	}
 	b.addHostScopedCases(hostOrder, concrete)
@@ -418,14 +420,15 @@ func (b *builder) addHostScopedCases(hostOrder []string, concrete map[string]boo
 			port = ":80"
 		}
 		b.appendCase(Case{
-			Host:   host,
-			SNI:    sni,
-			Scheme: scheme,
-			Method: MethodHead,
-			Path:   path,
-			Family: FamilyHead,
-			Source: Source{Ingress: syntheticIngress},
-			Note:   "HEAD on the smallest planned path of the host; the comparison shows only whether old and new handle HEAD equivalently (RFC 9110 section 9.3.2)",
+			Host:      host,
+			SNI:       sni,
+			Scheme:    scheme,
+			Method:    MethodHead,
+			Path:      path,
+			Family:    FamilyHead,
+			Source:    Source{Ingress: syntheticIngress},
+			synthetic: true,
+			Note:      "HEAD on the smallest planned path of the host; the comparison shows only whether old and new handle HEAD equivalently (RFC 9110 section 9.3.2)",
 		})
 		for _, variant := range []struct {
 			value string
@@ -436,15 +439,16 @@ func (b *builder) addHostScopedCases(hostOrder []string, concrete map[string]boo
 			{host + port, "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default"},
 		} {
 			b.appendCase(Case{
-				Host:    host,
-				SNI:     sni,
-				Scheme:  scheme,
-				Method:  MethodGet,
-				Path:    path,
-				Headers: []Header{{Name: hostHeaderName, Values: []string{variant.value}}},
-				Family:  FamilyHostVariant,
-				Source:  Source{Ingress: syntheticIngress},
-				Note:    joinNotes(variant.note, "SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"),
+				Host:      host,
+				SNI:       sni,
+				Scheme:    scheme,
+				Method:    MethodGet,
+				Path:      path,
+				Headers:   []Header{{Name: hostHeaderName, Values: []string{variant.value}}},
+				Family:    FamilyHostVariant,
+				Source:    Source{Ingress: syntheticIngress},
+				Note:      joinNotes(variant.note, "SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"),
+				synthetic: true,
 			})
 		}
 		b.appendCase(Case{
@@ -459,9 +463,10 @@ func (b *builder) addHostScopedCases(hostOrder []string, concrete map[string]boo
 				{Name: "Sec-WebSocket-Version", Values: []string{"13"}},
 				{Name: "Upgrade", Values: []string{"websocket"}},
 			},
-			Family: FamilyWebsocketHandshake,
-			Source: Source{Ingress: syntheticIngress},
-			Note:   "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)",
+			Family:    FamilyWebsocketHandshake,
+			Source:    Source{Ingress: syntheticIngress},
+			synthetic: true,
+			Note:      "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)",
 		})
 	}
 }

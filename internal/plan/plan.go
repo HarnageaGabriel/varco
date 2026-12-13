@@ -16,7 +16,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sort"
-	"strings"
 
 	"github.com/HarnageaGabriel/varco/internal/diag"
 	"github.com/HarnageaGabriel/varco/internal/gateway"
@@ -52,6 +51,11 @@ type Case struct {
 	Family  string   `json:"family"`
 	Source  Source   `json:"source"`
 	Note    string   `json:"note,omitempty"`
+	// gateway and synthetic classify the case structurally for cross-source
+	// dedup, so an Ingress whose name looks like a route or synthetic source is
+	// never misclassified. They are set while generating and never serialized.
+	gateway   bool
+	synthetic bool
 }
 
 // Finding is something varco cannot plan or test, with the reason why.
@@ -77,6 +81,10 @@ type Plan struct {
 	Cases       []Case
 	Unsupported []Finding
 	Warnings    []Warning
+	// Err reports a fatal planning failure, for example Gateway API input
+	// above the (host, match) pair bound. When Err is set the plan is empty.
+	// It is not part of the JSON envelope.
+	Err error
 }
 
 // Options configures plan generation.
@@ -105,6 +113,9 @@ func Build(resources []ingress.Ingress, options Options) Plan {
 	builder := newBuilder(options)
 	builder.run(resources)
 	builder.addGatewayCases()
+	if builder.plan.Err != nil {
+		return Plan{Err: builder.plan.Err}
+	}
 	builder.addSyntheticCases()
 	result := builder.plan
 	result.Cases = dropGatewayDuplicates(result.Cases)
@@ -120,11 +131,14 @@ const httpRouteSourcePrefix = "HTTPRoute "
 // path, headers and family. The Ingress stays the single reference for an
 // equivalent request; a note the dropped case carried is lost by design.
 // Cases from two Ingresses or two HTTPRoutes are never merged, and synthetic
-// cases take part on neither side (ADR 0015).
+// cases take part on neither side (ADR 0015). The classification is structural
+// (the gateway and synthetic flags set while generating), never the Source
+// label, so an Ingress whose name looks like a route or synthetic source is
+// still an Ingress.
 func dropGatewayDuplicates(cases []Case) []Case {
 	shapes := make(map[string]bool)
 	for _, item := range cases {
-		if strings.HasPrefix(item.Source.Ingress, httpRouteSourcePrefix) || item.Source.Ingress == syntheticIngress {
+		if item.gateway || item.synthetic {
 			continue
 		}
 		shapes[requestShape(item)] = true
@@ -134,7 +148,7 @@ func dropGatewayDuplicates(cases []Case) []Case {
 	}
 	kept := make([]Case, 0, len(cases))
 	for _, item := range cases {
-		if strings.HasPrefix(item.Source.Ingress, httpRouteSourcePrefix) && shapes[requestShape(item)] {
+		if item.gateway && shapes[requestShape(item)] {
 			continue
 		}
 		kept = append(kept, item)

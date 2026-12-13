@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -17,6 +18,10 @@ import (
 
 // gatewayAPIGroup is the core Gateway API group; an empty group means core too.
 const gatewayAPIGroup = "gateway.networking.k8s.io"
+
+// gatewayCaseBound caps the total (host, match) pairs Gateway API input may
+// plan, so an exploding hostname x matches product is refused, not generated.
+const gatewayCaseBound = 10000
 
 // addGatewayCases plans the parsed Gateway API resources and reports the
 // documents the parser skipped. With no Gateway API input it changes nothing,
@@ -36,33 +41,92 @@ func (b *builder) addGatewayCases() {
 		return
 	}
 	gateways := make(map[string]*gateway.Gateway)
+	duplicates := make(map[string]bool)
 	for index := range b.options.GatewayResources {
 		resource := &b.options.GatewayResources[index]
-		if resource.Gateway != nil {
-			gateways[resource.Key()] = resource.Gateway
+		if resource.Gateway == nil {
+			continue
 		}
+		key := resource.Key()
+		if _, seen := gateways[key]; seen {
+			duplicates[key] = true
+		}
+		gateways[key] = resource.Gateway
 	}
+	for key := range duplicates {
+		delete(gateways, key)
+		b.addWarning(Warning{
+			Code:    diag.CodePlanUnsupportedKind,
+			Ingress: "Gateway " + key,
+			Message: fmt.Sprintf("Gateway %q is declared more than once in the input; varco uses none of the duplicates", key),
+		})
+	}
+	// Resolve every route once and count the (host, match) pairs before any
+	// case is generated, so an exploding input is refused whole. The route
+	// named by the bound error is the largest contributor, chosen by a stable
+	// rule so the error does not depend on the input order.
+	type resolvedRoute struct {
+		resource  *gateway.Resource
+		sourceKey string
+		hosts     []resolvedRule
+		tls       bool
+	}
+	routes := make([]resolvedRoute, 0, len(b.options.GatewayResources))
+	total, worstPairs := 0, 0
+	worstKey := ""
 	for index := range b.options.GatewayResources {
 		resource := &b.options.GatewayResources[index]
-		if resource.HTTPRoute != nil {
-			b.addHTTPRoute(resource, gateways)
+		if resource.HTTPRoute == nil {
+			continue
 		}
+		sourceKey := httpRouteSourcePrefix + resource.Key()
+		listeners := b.routeListeners(resource, gateways, sourceKey)
+		supported, tls := b.gatewayListenerSupport(listeners, sourceKey)
+		var hosts []resolvedRule
+		if supported || len(listeners) == 0 {
+			hosts = b.routeHosts(resource, listeners, sourceKey)
+		}
+		matches := 0
+		for _, rule := range resource.HTTPRoute.Rules {
+			matches += max(1, len(rule.Matches))
+		}
+		pairs := len(hosts) * matches
+		total += pairs
+		if pairs > worstPairs || (pairs == worstPairs && resource.Key() < worstKey) {
+			worstPairs, worstKey = pairs, resource.Key()
+		}
+		routes = append(routes, resolvedRoute{resource: resource, sourceKey: sourceKey, hosts: hosts, tls: tls})
+	}
+	if total > gatewayCaseBound {
+		b.plan.Err = gatewayBoundError(worstKey)
+		return
+	}
+	for _, route := range routes {
+		b.addHTTPRoute(route.resource, route.sourceKey, route.hosts, route.tls)
 	}
 }
 
-// addHTTPRoute plans one HTTPRoute: resolve its listeners and hostnames, then
-// walk the rules. The scheme, SNI and the plain-HTTP redirect come only from
-// the parent Gateway listeners (ADR 0015).
-func (b *builder) addHTTPRoute(resource *gateway.Resource, gateways map[string]*gateway.Gateway) {
-	sourceKey := httpRouteSourcePrefix + resource.Key()
-	listeners := b.routeListeners(resource, gateways, sourceKey)
-	tls := false
-	supported := false
+// gatewayBoundError builds the VAR-PLAN-0003 diagnostic for Gateway API input
+// above the (host, match) pair bound, naming the route that contributes most.
+func gatewayBoundError(routeKey string) error {
+	message := fmt.Sprintf("Gateway API input exceeds the %d (host, match) pair limit at HTTPRoute %q; varco plans none of it", gatewayCaseBound, routeKey)
+	diagnostic, err := diag.New(diag.CodePlanManifest, message)
+	if err != nil {
+		return errors.New(message)
+	}
+	return &diag.Error{Diagnostic: diagnostic}
+}
+
+// gatewayListenerSupport reports whether any listener is plannable and whether
+// any terminates TLS. An HTTPS listener whose tls.mode is omitted defaults to
+// Terminate (the Gateway API default); every other unsupported listener is a
+// finding.
+func (b *builder) gatewayListenerSupport(listeners []gateway.Listener, sourceKey string) (supported, tls bool) {
 	for _, listener := range listeners {
 		switch {
 		case listener.Protocol == "HTTP":
 			supported = true
-		case listener.Protocol == "HTTPS" && listener.TLS != nil && listener.TLS.Mode == "Terminate":
+		case listener.Protocol == "HTTPS" && (listener.TLS == nil || listener.TLS.Mode == "" || listener.TLS.Mode == "Terminate"):
 			supported = true
 			tls = true
 		case listener.Protocol == "HTTPS":
@@ -83,10 +147,13 @@ func (b *builder) addHTTPRoute(resource *gateway.Resource, gateways map[string]*
 			})
 		}
 	}
-	if len(listeners) > 0 && !supported {
-		return
-	}
-	hosts := b.routeHosts(resource, listeners, sourceKey)
+	return supported, tls
+}
+
+// addHTTPRoute plans one HTTPRoute from its resolved hosts, walking the rules.
+// The scheme, SNI and the plain-HTTP redirect come only from the parent
+// Gateway listeners (ADR 0015).
+func (b *builder) addHTTPRoute(resource *gateway.Resource, sourceKey string, hosts []resolvedRule, tls bool) {
 	if len(hosts) == 0 {
 		return
 	}
@@ -113,8 +180,9 @@ func (b *builder) addHTTPRoute(resource *gateway.Resource, gateways map[string]*
 // routeListeners resolves the parentRefs of a route against the Gateways of
 // the input. A parentRef without a namespace lives in the route's namespace;
 // sectionName and port select one listener. A parent that is not a core-group
-// Gateway is reported, and when no parentRef matches at all the route is
-// planned as plain HTTP with a warning, because the scheme is then unknown.
+// Gateway is reported, a parentRef naming no Gateway of the input gets its own
+// warning, and when no parentRef matches at all the route is planned as plain
+// HTTP with a warning, because the scheme is then unknown.
 func (b *builder) routeListeners(resource *gateway.Resource, gateways map[string]*gateway.Gateway, sourceKey string) []gateway.Listener {
 	var listeners []gateway.Listener
 	for _, ref := range resource.HTTPRoute.ParentRefs {
@@ -132,6 +200,11 @@ func (b *builder) routeListeners(resource *gateway.Resource, gateways map[string
 		}
 		parent, ok := gateways[gatewayKey(namespace, ref.Name)]
 		if !ok {
+			b.addWarning(Warning{
+				Code:    diag.CodePlanUnsupportedKind,
+				Ingress: sourceKey,
+				Message: fmt.Sprintf("parentRef %q names no Gateway of the input", ref.Name),
+			})
 			continue
 		}
 		for _, listener := range parent.Listeners {
@@ -164,7 +237,9 @@ func gatewayKey(namespace, name string) string {
 
 // routeHosts resolves the hostnames of a route like rule hosts: a wildcard
 // becomes varco-probe with a warning, an empty list falls back to the listener
-// hostnames, then --default-host, then a VAR-PLAN-0005 finding.
+// hostnames, then --default-host, then a VAR-PLAN-0005 finding. An empty
+// hostname, a bare "*" or a hostname with a space, slash or control byte is a
+// VAR-PLAN-0003 finding, never a case.
 func (b *builder) routeHosts(resource *gateway.Resource, listeners []gateway.Listener, sourceKey string) []resolvedRule {
 	hostnames := resource.HTTPRoute.Hostnames
 	if len(hostnames) == 0 {
@@ -183,6 +258,14 @@ func (b *builder) routeHosts(resource *gateway.Resource, listeners []gateway.Lis
 	}
 	resolved := make([]resolvedRule, 0, len(hostnames))
 	for _, hostname := range hostnames {
+		if !validGatewayHostname(hostname) {
+			b.addFinding(Finding{
+				Code:    diag.CodePlanManifest,
+				Ingress: sourceKey,
+				Message: fmt.Sprintf("hostname %q is empty, a bare wildcard or contains a space, slash or control byte; no case is planned for it", hostname),
+			})
+			continue
+		}
 		if strings.HasPrefix(hostname, "*.") {
 			substituted := wildcardProbeHost + strings.TrimPrefix(hostname, "*")
 			resolved = append(resolved, resolvedRule{host: substituted, ok: true})
@@ -214,18 +297,28 @@ func listenerHostnames(listeners []gateway.Listener) []string {
 	return hostnames
 }
 
+// validGatewayHostname reports whether a hostname can become a case host: a
+// non-empty value other than a bare wildcard, without a space, slash or
+// control byte.
+func validGatewayHostname(hostname string) bool {
+	if hostname == "" || hostname == "*" {
+		return false
+	}
+	return !hasControlBytes(hostname) && !strings.ContainsAny(hostname, " /")
+}
+
 // addHTTPRouteRule plans one rule for every resolved host. A rule carrying an
 // unsupported filter or backend is reported and skipped whole: planning it
 // without the filter would probe a route surface the manifest does not describe.
 func (b *builder) addHTTPRouteRule(sourceKey string, ruleIndex int, rule gateway.Rule, hosts []resolvedRule, tls bool) {
-	for _, host := range hosts {
-		if ruleCatchAll(rule) {
-			b.gatewayCatchAll[host.host] = true
-		}
-	}
 	redirect, rewrite, ok := b.ruleFilters(sourceKey, ruleIndex, rule)
 	if !ok || !b.ruleBackends(sourceKey, ruleIndex, rule) {
 		return
+	}
+	if ruleCatchAll(rule) {
+		for _, host := range hosts {
+			b.gatewayCatchAll[host.host] = true
+		}
 	}
 	matches := rule.Matches
 	if len(matches) == 0 {
@@ -252,21 +345,40 @@ func (b *builder) addHTTPRouteRule(sourceKey string, ruleIndex int, rule gateway
 	}
 }
 
-// ruleCatchAll reports whether a rule declares a PathPrefix "/" match, which
-// matches every request on its host. A rule without matches defaults to it.
+// ruleCatchAll reports whether a rule really serves every unknown path of its
+// host: a PathPrefix "/" match with no method, header or query restriction. A
+// rule without matches defaults to it. The path defaults are shared with
+// prepareGatewayMatch, so an omitted path, type or value counts as PathPrefix /.
 func ruleCatchAll(rule gateway.Rule) bool {
 	if len(rule.Matches) == 0 {
 		return true
 	}
 	for _, match := range rule.Matches {
-		if match.Path == nil || match.Path.Type != "PathPrefix" {
+		if match.Method != "" || len(match.Headers) > 0 || len(match.QueryParams) > 0 {
 			continue
 		}
-		if match.Path.Value == "" || match.Path.Value == "/" {
+		pathType, pathValue := gatewayMatchDefaults(match)
+		if pathType == "PathPrefix" && pathValue == "/" {
 			return true
 		}
 	}
 	return false
+}
+
+// gatewayMatchDefaults applies the Gateway API path defaults shared by match
+// planning and catch-all detection: an omitted path type is PathPrefix and an
+// omitted path value is /.
+func gatewayMatchDefaults(match gateway.Match) (pathType, pathValue string) {
+	pathType, pathValue = "PathPrefix", "/"
+	if match.Path != nil {
+		if match.Path.Type != "" {
+			pathType = match.Path.Type
+		}
+		if match.Path.Value != "" {
+			pathValue = match.Path.Value
+		}
+	}
+	return pathType, pathValue
 }
 
 // ruleFilters reports the supported filters of a rule and whether every filter
@@ -356,10 +468,7 @@ func (b *builder) prepareGatewayMatch(sourceKey string, ruleIndex, matchIndex in
 		unsupported("query parameter matches are not supported in v1: credential-bearing and reachability is unknown")
 		return "", false, false, nil, false
 	}
-	pathType := "PathPrefix"
-	if match.Path != nil && match.Path.Type != "" {
-		pathType = match.Path.Type
-	}
+	pathType, _ := gatewayMatchDefaults(match)
 	if match.Path == nil {
 		notes = append(notes, "an omitted path match is planned as PathPrefix /")
 	}
@@ -460,6 +569,7 @@ func (b *builder) emitGateway(host string, tls bool, source Source, requests []r
 			Family:  item.family,
 			Source:  source,
 			Note:    joinNotes(item.note, shared),
+			gateway: true,
 		})
 		if index == 0 && planned {
 			b.plannedPaths[host] = append(b.plannedPaths[host], item.path)
@@ -475,13 +585,14 @@ func (b *builder) emitGateway(host string, tls bool, source Source, requests []r
 		}
 		seen[item.path] = true
 		b.appendCase(Case{
-			Host:   host,
-			Scheme: SchemeHTTP,
-			Method: MethodGet,
-			Path:   item.path,
-			Family: FamilyHTTPRedirect,
-			Source: source,
-			Note:   "the parent Gateway listener terminates TLS, so varco plans the plain-HTTP redirect case",
+			Host:    host,
+			Scheme:  SchemeHTTP,
+			Method:  MethodGet,
+			Path:    item.path,
+			Family:  FamilyHTTPRedirect,
+			Source:  source,
+			Note:    "the parent Gateway listener terminates TLS, so varco plans the plain-HTTP redirect case",
+			gateway: true,
 		})
 	}
 }

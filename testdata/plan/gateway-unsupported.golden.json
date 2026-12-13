@@ -517,6 +517,11 @@
     },
     {
       "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/orphan",
+      "message": "parentRef \"absent\" names no Gateway of the input"
+    },
+    {
+      "code": "VAR-PLAN-0012",
       "ingress": "prod/cross-namespace",
       "message": "kind \"ReferenceGrant\" is not an HTTPRoute, Gateway or List; varco skips the document"
     }
