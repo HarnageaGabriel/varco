@@ -19,6 +19,7 @@ date each ADR was first recorded in the repository.
 | [0012](0012-response-comparison-surface.md) | Response header comparison surface | Accepted | 2026-12-09 | Compare `Vary` and `Cache-Control` by default; keep `etag`, `expires` and `content-type` out. |
 | [0013](0013-one-sided-probe-failure.md) | Report a one-sided probe failure as a difference | Accepted | 2026-12-09 | Probe both sides always and report a one-sided timeout or TLS handshake failure as a `VAR-CMP-0008` difference. |
 | [0014](0014-http-upgrade-probes.md) | HTTP upgrade probes | Accepted | 2026-12-09 | Send an upgrade handshake and capture a 101 from headers only, without reading a body or sending frames. |
+| [0015](0015-gateway-api-plan-input.md) | Gateway API resources as plan input | Accepted | 2026-12-13 | Plan from converted Gateway and HTTPRoute output as a second route source, deduplicated against Ingress and leaving Ingress-only plans byte-identical. |
 
 To propose a new decision, follow [ADR 0001](0001-record-architecture-decisions.md):
 add the next zero-padded number, explain the context, record the decision, and
