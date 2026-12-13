@@ -693,8 +693,8 @@ func validateCase(item Case) string {
 
 // websocketUpgrade reports whether the case carries the one Connection form
 // the prober accepts: the websocket-handshake family with a single Upgrade
-// value and an Upgrade header. The prober owns the connection, so no other
-// Connection value may reach it (internal/probe, wantUpgrade).
+// value and a non-empty Upgrade header. The prober owns the connection, so no
+// other Connection value may reach it (internal/probe, wantUpgrade).
 func websocketUpgrade(item Case) bool {
 	if item.Family != FamilyWebsocketHandshake {
 		return false
@@ -703,7 +703,12 @@ func websocketUpgrade(item Case) bool {
 	for _, header := range item.Headers {
 		switch {
 		case strings.EqualFold(header.Name, "Upgrade"):
-			upgrade = true
+			for _, value := range header.Values {
+				if strings.TrimSpace(value) != "" {
+					upgrade = true
+					break
+				}
+			}
 		case strings.EqualFold(header.Name, "Connection"):
 			if len(header.Values) != 1 || header.Values[0] != "Upgrade" {
 				return false

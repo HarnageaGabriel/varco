@@ -189,6 +189,18 @@ func TestValidateCaseConnection(t *testing.T) {
 		{name: "keep-alive", family: FamilyBase, headers: []Header{{Name: "Connection", Values: []string{"keep-alive"}}}},
 		{name: "two values", family: FamilyWebsocketHandshake, headers: []Header{{Name: "Connection", Values: []string{"Upgrade", "keep-alive"}}}},
 		{name: "missing Upgrade header", family: FamilyWebsocketHandshake, headers: []Header{{Name: "Connection", Values: []string{"Upgrade"}}}},
+		{name: "empty Upgrade values", family: FamilyWebsocketHandshake, headers: []Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{}},
+		}},
+		{name: "empty-string Upgrade value", family: FamilyWebsocketHandshake, headers: []Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{""}},
+		}},
+		{name: "blank Upgrade value", family: FamilyWebsocketHandshake, headers: []Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{" "}},
+		}},
 		{name: "the pair on another family", family: FamilyBase, headers: pair},
 	}
 	for _, test := range tests {
