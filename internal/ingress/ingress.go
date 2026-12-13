@@ -103,7 +103,7 @@ func Parse(r io.Reader) ([]Ingress, error) {
 		if err != nil {
 			return nil, documentError(index, err)
 		}
-		if err := validateDocument(document); err != nil {
+		if err := ValidateDocument(document); err != nil {
 			return nil, documentError(index, err)
 		}
 		found, err := parseRoot(document)
@@ -127,9 +127,11 @@ func documentError(index int, err error) error {
 	return manifestError("document %d: %v", index, err)
 }
 
-// validateDocument bounds every YAML node kind before typed decoding. The
-// explicit stack avoids making validation itself vulnerable to deep input.
-func validateDocument(document yaml.Node) error {
+// ValidateDocument bounds every YAML node kind before typed decoding: at most
+// 64 levels of nesting and 100000 nodes, the limits every manifest parser
+// shares (ADR 0010). The explicit stack avoids making validation itself
+// vulnerable to deep input.
+func ValidateDocument(document yaml.Node) error {
 	type pendingNode struct {
 		node  *yaml.Node
 		depth int
@@ -193,11 +195,19 @@ func parseRoot(document yaml.Node) ([]Ingress, error) {
 
 // parseList walks the items of a kind: List document without decoding them into
 // typed structs first, so a nested non-Ingress item is ignored cheaply. The
-// document validation performed first bounds this recursion.
+// document validation performed first bounds this recursion. Items supplied
+// through a YAML merge key are refused, since the walk would silently lose them.
 func parseList(root yaml.Node) ([]Ingress, error) {
 	items, ok := mappingValue(root, "items")
-	if !ok || items.Kind != yaml.SequenceNode {
+	if !ok {
+		if hasMergeKey(root) {
+			return nil, manifestError("List items must be declared explicitly, not through a YAML merge key")
+		}
 		return nil, nil
+	}
+	// An alias or other non-list value would be walked as empty and lose routes.
+	if items.Kind != yaml.SequenceNode && items.Tag != "!!null" {
+		return nil, manifestError("List items must be a literal list")
 	}
 	var resources []Ingress
 	for _, item := range items.Content {
@@ -221,6 +231,17 @@ func mappingValue(node yaml.Node, key string) (yaml.Node, bool) {
 		}
 	}
 	return yaml.Node{}, false
+}
+
+// hasMergeKey reports whether a mapping node carries a YAML merge key (<<).
+func hasMergeKey(node yaml.Node) bool {
+	for index := 0; index < len(node.Content); index += 2 {
+		key := node.Content[index]
+		if key.Kind == yaml.ScalarNode && key.Value == "<<" && key.Tag == "!!merge" {
+			return true
+		}
+	}
+	return false
 }
 
 // documentRoot unwraps the document node and reports whether it holds content.

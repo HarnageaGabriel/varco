@@ -96,6 +96,7 @@ func TestRunCommand(t *testing.T) {
 		{"different", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", otherAddr}, 1, "VAR-CMP-0001", ""},
 		{"accepted by exception", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", otherAddr, "--exceptions", exceptionPath}, 0, "accepted (status): known 404", ""},
 		{"inconclusive", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", deadAddress}, 3, "VAR-NET-0001", ""},
+		{"no cases", planJSON(t, []plan.Case{}), []string{"--plan", "-", "--format", "json", "--old", oldAddr, "--new", oldAddr}, 3, `"verdict": "INCONCLUSIVE"`, ""},
 		{"bad exceptions", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", oldAddr, "--exceptions", badExceptionPath}, 2, "", "VAR-CFG-0002"},
 		{"missing exceptions file", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", oldAddr, "--exceptions", filepath.Join(dir, "nope.yaml")}, 2, "", "nope.yaml"},
 		{"unsupported plan version", `{"schema_version": 2, "cases": []}`, []string{"--plan", "-", "--old", oldAddr, "--new", oldAddr}, 2, "", "unsupported plan schema_version"},
@@ -136,6 +137,7 @@ func TestRunCommand(t *testing.T) {
 	})
 
 	// Source: docs/run.md Report; run preserves warnings from a loaded plan.
+	// The plan has no cases, so the verdict is INCONCLUSIVE (exit 3).
 	t.Run("plan warnings reach report", func(t *testing.T) {
 		addr := same.Listener.Addr().String()
 		input := planDocumentJSON(t, nil, []plan.Warning{{
@@ -143,7 +145,7 @@ func TestRunCommand(t *testing.T) {
 		}})
 		var stdout, stderr bytes.Buffer
 		args := append(append([]string{}, base...), "--plan", "-", "--old", addr, "--new", addr)
-		if code := Run(args, strings.NewReader(input), &stdout, &stderr); code != 0 {
+		if code := Run(args, strings.NewReader(input), &stdout, &stderr); code != 3 {
 			t.Fatalf("code=%d stderr=%q", code, stderr.String())
 		}
 		if !strings.Contains(stdout.String(), "WARNINGS 1") || !strings.Contains(stdout.String(), "VAR-PLAN-0004") {
@@ -153,15 +155,19 @@ func TestRunCommand(t *testing.T) {
 
 	// Source: docs/plan.md --ingress-class and docs/run.md Report; planning
 	// manifests in-process carries the generated exclusion warning into run.
+	// An unmatched class plans zero cases, so the run is INCONCLUSIVE (exit 3).
 	t.Run("manifest warnings reach report", func(t *testing.T) {
 		addr := same.Listener.Addr().String()
 		var stdout, stderr bytes.Buffer
 		args := append(append([]string{}, base...), "-f", manifestPath, "--ingress-class", "traefik", "--old", addr, "--new", addr)
-		if code := Run(args, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		if code := Run(args, strings.NewReader(""), &stdout, &stderr); code != 3 {
 			t.Fatalf("code=%d stderr=%q", code, stderr.String())
 		}
 		if !strings.Contains(stdout.String(), "WARNINGS 1") || !strings.Contains(stdout.String(), "VAR-PLAN-0011") {
 			t.Fatalf("stdout = %q", stdout.String())
+		}
+		if !strings.Contains(stdout.String(), "INCONCLUSIVE") {
+			t.Fatalf("stdout = %q, want the INCONCLUSIVE verdict", stdout.String())
 		}
 	})
 

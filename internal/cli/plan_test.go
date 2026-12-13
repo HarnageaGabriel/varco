@@ -130,6 +130,31 @@ func TestPlanDefaultHostAndClass(t *testing.T) {
 	}
 }
 
+// Source: docs/plan.md; a plan with no cases warns on stderr and keeps exit
+// code 0, so a wrong directory or --ingress-class is visible before a run.
+func TestPlanNoCasesWarns(t *testing.T) {
+	input := filepath.Join(planInputDir(), "hostless.yaml")
+	for _, args := range [][]string{
+		{"-f", input, "--ingress-class", "traefik", "--format", "json"},
+		{"-f", t.TempDir(), "--format", "table"},
+	} {
+		code, stdout, stderr := runPlanCLI(t, "", args...)
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0; stderr = %q", code, stderr)
+		}
+		if !strings.Contains(stderr, "warning: plan produced no cases") {
+			t.Fatalf("stderr = %q, want the no-cases warning", stderr)
+		}
+		if strings.Contains(stdout, "warning:") {
+			t.Fatalf("stdout = %q, want the warning on stderr only", stdout)
+		}
+	}
+	code, _, stderr := runPlanCLI(t, "", "-f", input, "--default-host", "internal.svc", "--format", "json")
+	if code != 0 || strings.Contains(stderr, "warning: plan produced no cases") {
+		t.Fatalf("code = %d, stderr = %q, want no warning for a plan with cases", code, stderr)
+	}
+}
+
 func TestPlanUsageErrors(t *testing.T) {
 	tests := []struct {
 		name       string

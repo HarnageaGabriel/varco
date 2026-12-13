@@ -18,7 +18,7 @@ Reads Kubernetes Ingress manifests and prints the probe cases `varco run` will e
 varco plan -f ingress.yaml --format json
 ```
 
-Flags: `-f <file|directory|->` (repeatable; directories are walked recursively over `*.yaml`, `*.yml` and `*.json`, sorted by path), `--format (table|json)`, `--ingress-class NAME`, `--default-host HOST`, `--profile (nginx|generic)`. Manifests must be `networking.k8s.io/v1`; `kind: List` and multi-document streams are accepted and other kinds are ignored. Exit code 0 means a plan was produced (unsupported findings are part of the output), 2 is a usage or manifest parse error, 4 means the report could not be written. The failures behind these codes and their fixes are in [troubleshooting.md](troubleshooting.md). Case families, findings and the stable JSON schema are documented in [plan.md](plan.md).
+Flags: `-f <file|directory|->` (repeatable; directories are walked recursively over `*.yaml`, `*.yml` and `*.json`, sorted by path), `--format (table|json)`, `--ingress-class NAME`, `--default-host HOST`, `--profile (nginx|generic)`. Manifests must be `networking.k8s.io/v1`; `kind: List` and multi-document streams are accepted and other kinds are ignored. Exit code 0 means a plan was produced (unsupported findings are part of the output); a plan with no cases still exits 0 but warns on stderr, so a wrong directory or `--ingress-class` is visible before a run. 2 is a usage or manifest parse error, 4 means the report could not be written. The failures behind these codes and their fixes are in [troubleshooting.md](troubleshooting.md). Case families, findings and the stable JSON schema are documented in [plan.md](plan.md).
 
 `--profile` picks the planner behavior ([ADR 0008](adr/0008-planner-profiles.md)): `nginx` (default) adds the ingress-nginx annotation families; `generic` is controller-agnostic, plans only the core HTTP families, and warns that annotations are ignored (`VAR-PLAN-0009`). The top-level `profile` of the JSON output records which one was used.
 
@@ -73,7 +73,7 @@ Flags: `--plan FILE|-`, `-f <file|directory|->`, `--ingress-class`, `--default-h
 
 ### Exit codes and verdicts
 
-`varco run` exits `0` when the aggregate verdict is `EQUIVALENT`, `1` for `DIFFERENT`, `3` for `INCONCLUSIVE` (including cases skipped by `--max-requests` or a failed probe), `2` for usage or configuration errors and `4` for internal errors. A proven difference outranks missing data: `1` wins over `3`. Three layers — per-case outcome, aggregate verdict, exit code — are defined in [ADR 0007](adr/0007-verdict-model.md); the full table is in [exit-codes.md](exit-codes.md).
+`varco run` exits `0` when the aggregate verdict is `EQUIVALENT`, `1` for `DIFFERENT`, `3` for `INCONCLUSIVE` (including cases skipped by `--max-requests` or a failed probe), `2` for usage or configuration errors and `4` for internal errors. A run that executed zero cases observed nothing and is `INCONCLUSIVE` (exit 3), never `EQUIVALENT`. A proven difference outranks missing data: `1` wins over `3`. Three layers — per-case outcome, aggregate verdict, exit code — are defined in [ADR 0007](adr/0007-verdict-model.md); the full table is in [exit-codes.md](exit-codes.md).
 
 ## varco diff
 

@@ -1,0 +1,36 @@
+{
+  "resources": [
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "Gateway",
+      "namespace": "prod",
+      "name": "edge",
+      "gateway": {
+        "className": "envoy",
+        "listeners": [
+          {
+            "name": "http",
+            "port": 80,
+            "protocol": "HTTP"
+          },
+          {
+            "name": "https",
+            "hostname": "shop.example.com",
+            "port": 443,
+            "protocol": "HTTPS",
+            "tls": {
+              "mode": "Terminate",
+              "certificateRefs": [
+                {
+                  "kind": "Secret",
+                  "name": "shop-tls"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "skipped": []
+}

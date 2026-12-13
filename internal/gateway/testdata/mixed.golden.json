@@ -1,0 +1,45 @@
+{
+  "resources": [
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "HTTPRoute",
+      "namespace": "shop",
+      "name": "cart",
+      "httpRoute": {
+        "hostnames": [
+          "shop.example.com"
+        ],
+        "rules": [
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "PathPrefix",
+                  "value": "/cart"
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "cart",
+                "port": 80
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "skipped": [
+    {
+      "kind": "Service",
+      "namespace": "shop",
+      "name": "cart"
+    },
+    {
+      "kind": "ReferenceGrant",
+      "namespace": "shop",
+      "name": "allow-cart"
+    }
+  ]
+}
