@@ -7,7 +7,8 @@
 # CHECKSUMS_FILE is the checksums.txt of the release; without it the script
 # downloads it with gh release download vVERSION --pattern checksums.txt.
 #
-# The script rewrites .krew.yaml, README.md, docs/install.md, docs/ci.md and
+# The script rewrites .krew.yaml, README.md, docs/install.md, docs/ci.md,
+# action.yml, examples/github-actions/varco-action.yml and
 # examples/github-actions/varco-compare.yml, prints the changed files and
 # changes nothing else: it never commits and never pushes.
 #
@@ -29,7 +30,7 @@ EX_MISSING=3
 EX_DIRTY=4
 
 krew_file=.krew.yaml
-doc_files='README.md docs/install.md docs/ci.md examples/github-actions/varco-compare.yml'
+doc_files='README.md docs/install.md docs/ci.md action.yml examples/github-actions/varco-action.yml examples/github-actions/varco-compare.yml'
 
 fail() {
     code=$1
@@ -50,7 +51,8 @@ help() {
     printf 'CHECKSUMS_FILE is the checksums.txt of the release; without it the script\n'
     printf 'downloads it with gh release download vVERSION --pattern checksums.txt.\n'
     printf '\n'
-    printf 'The script rewrites .krew.yaml, README.md, docs/install.md, docs/ci.md and\n'
+    printf 'The script rewrites .krew.yaml, README.md, docs/install.md, docs/ci.md,\n'
+    printf 'action.yml, examples/github-actions/varco-action.yml and\n'
     printf 'examples/github-actions/varco-compare.yml and prints the changed files.\n'
 }
 

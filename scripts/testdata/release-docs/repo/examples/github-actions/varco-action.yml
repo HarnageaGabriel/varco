@@ -1,0 +1,13 @@
+name: varco action (fixture)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare with the varco action
+        uses: ./
+        with:
+          version: v0.1.0

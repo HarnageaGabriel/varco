@@ -91,8 +91,8 @@ contains `action.yml`, not by `./` as the in-repository example does.
 | Step | What it does |
 |---|---|
 | Download | `gh release download v0.1.4` fetches `varco_0.1.4_linux_amd64.tar.gz` and `checksums.txt` from the release. |
-| Checksum | `sha256sum --ignore-missing --status -c checksums.txt` verifies the archive against the published checksums. |
-| Attestation | `gh attestation verify` checks the build provenance of the archive. |
+| Checksum | `grep` picks the exact checksum line for the archive out of `checksums.txt` and `sha256sum -c -` verifies it; a missing line fails the job. |
+| Attestation | `gh attestation verify` checks the build provenance of the archive, pinned to the release workflow and the release tag. |
 | Extract | The archive is unpacked into `dist/` and `varco version` prints the build. |
 | Plan | `varco plan -f manifests --format json` derives the probe cases from the manifests in the repository. |
 | Compare | `varco run` executes the plan against the two endpoints, once with `--format json` and once with `--format table`. |
@@ -113,7 +113,11 @@ matters more than the summary: the JSON report carries the same findings.
 The job checks the release twice before it runs the binary: the sha256
 checksum against `checksums.txt` from the same release, and the build
 provenance with `gh attestation verify`. Both must pass, and the attestation
-step runs before the archive is unpacked. `gh attestation verify` needs a
+step runs before the archive is unpacked. The checksum check fails when
+`checksums.txt` has no line for the archive, and the attestation is pinned
+with `--signer-workflow` to the release workflow and with `--source-ref` to
+`refs/tags/<tag>`, so an attestation from another workflow or ref does not
+pass. `gh attestation verify` needs a
 token that can read the release repository: the job uses its own
 `GITHUB_TOKEN`, which works when the workflow and the release live in the same
 repository. VERIFY: for a release in another repository, set `GH_TOKEN` to a
