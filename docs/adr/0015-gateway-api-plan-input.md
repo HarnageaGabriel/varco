@@ -6,11 +6,11 @@ Accepted (2026-12-13)
 
 ## Context
 
-`ingress2gateway` converts ingress-nginx Ingresses into Gateway API resources,
-commonly a `Gateway` plus one or more `HTTPRoutes` (and a `ReferenceGrant` for
-cross-namespace backends). To verify such a migration varco must plan probes
-from the converted output as well as from the original Ingresses, otherwise the
-converted routing surface is never exercised.
+VERIFY: `ingress2gateway` converts ingress-nginx Ingresses into Gateway API
+resources, commonly a `Gateway` plus one or more `HTTPRoutes` (and a
+`ReferenceGrant` for cross-namespace backends). To verify such a migration varco
+must plan probes from the converted output as well as from the original
+Ingresses, otherwise the converted routing surface is never exercised.
 
 Today the plan input path accepts only Ingress. `runPlan` and its
 `expandInputs`/`parseInputs`/`parseInput` helpers
@@ -36,13 +36,14 @@ value such as `HTTPRoute ns/name` fits without a schema change. The case
 
 The old side stays the reference: varco verifies equivalence against what the
 Ingresses describe and never validates the conversion itself
-([`README.md`](../../README.md), "not a converter"; see also
+([`README.md`](../../README.md), "Verify, never translate."; manifest translation
+"stays with ingress2gateway"; see also
 [`docs/limitations.md`](../limitations.md)). Gateway API path matching is
 case-sensitive, while ingress-nginx regex matching may not be, so a case flip is
 not a portable probe ([`internal/explain/explain.go`](../../internal/explain/explain.go)).
-The repository already knows that ingress2gateway translates annotations and
-does not support `rewrite-target` capture groups
-([`README.md`](../../README.md), [`docs/run.md`](../run.md), `explain.go`).
+The repository already knows that ingress2gateway translates annotations
+([`README.md`](../../README.md)) and does not support `rewrite-target` capture
+groups ([`docs/run.md`](../run.md), `explain.go`).
 There are no Gateway or HTTPRoute fixtures in `testdata` yet, so the exact
 emitted kinds and their CLI invocation must be verified from real
 `ingress2gateway` output before golden tests are written.
@@ -62,20 +63,21 @@ diagnostic code is `VAR-PLAN-0012` after `VAR-PLAN-0011`
 core.** It is not a nginx-behavior planner and not a conversion validator. Old
 behavior is already described by the original Ingresses and their annotations;
 deriving it backwards from an `HTTPRoute` would be translation, which varco
-does not do. Only the portable families of the `generic` profile are generated
-([`docs/plan.md`](../plan.md), [ADR 0008](0008-planner-profiles.md)): `base`,
-`subpath`, `prefix-boundary`, `trailing-slash`, `dot-segments`, `double-slash`,
-`http-redirect`, `default-backend`, and `unmatched-route`.
+does not do. Only the portable families the `generic` profile emits are
+generated ([`docs/plan.md`](../plan.md), [ADR 0005](0005-plan-case-families.md)):
+`base`, `subpath`, `prefix-boundary`, `trailing-slash`, `dot-segments`,
+`double-slash`, `http-redirect`, `default-backend`, `unmatched-route`, `head`,
+`host-variant`, and `websocket-handshake`.
 
 Nothing is guessed per field. The policy is:
 
 | Gateway API field | Planned behavior |
 |---|---|
 | `hostnames` | Planned like rule hosts: a wildcard becomes `varco-probe` with `VAR-PLAN-0004`; an empty list uses the `Gateway` listener hostname, else `--default-host`, else `VAR-PLAN-0005`. |
-| `PathPrefix` | `base`, `subpath`, and `prefix-boundary` using Kubernetes element-wise prefix semantics ([`internal/plan/generate.go`](../../internal/plan/generate.go)). |
+| `PathPrefix` | `base`, `subpath`, `prefix-boundary`, `trailing-slash`, `dot-segments`, and `double-slash`, the same families an Ingress `Prefix` gets, using Kubernetes element-wise prefix semantics ([`internal/plan/generate.go`](../../internal/plan/generate.go)). |
 | `Exact` | `base`, `trailing-slash`, `dot-segments`, and `double-slash`; no case flip (case-sensitive matching) and no subpath or prefix-boundary. |
-| `RegularExpression` | Reuse the shared regex sampler; if it cannot derive one literal path, `VAR-PLAN-0002`; no case flip. |
-| `method` | Absent or `GET` plans; any other method becomes an unsupported finding under [ADR 0003](0003-probe-safety.md). |
+| `RegularExpression` | Reuse the regex sampler; it moves out of the `nginx` profile (`internal/plan/nginx.go`, `regexSample`) into the shared case core so both profiles call it. If it cannot derive one literal path, `VAR-PLAN-0002`; no case flip. |
+| `method` | Absent or `GET` plans; any other method is an unsupported finding in v1. This is stricter than [ADR 0003](0003-probe-safety.md), which also allows `HEAD` and `OPTIONS` by default. |
 | Header and query matches | Unsupported finding in v1: credential-bearing and reachability is unknown. |
 | `RequestRedirect` | Base `GET` plus a note; comparing status and `Location` is the probe. No new family. |
 | `URLRewrite` | Base plus `subpath` plus a note; the rewritten path is never computed. No `rewrite` family, which stays annotation-sourced. |
@@ -90,11 +92,15 @@ the new parser and the Ingress parser enforce one set of limits instead of
 duplicating them. `plan.Options` carries the decoded routes, and the generic
 case core runs them regardless of `--profile`.
 
-**Cross-source dedup.** A case is deduplicated across sources by request shape:
-host, SNI, scheme, method, path, headers, and family. When an Ingress and a
-route produce the same shape, the Ingress source is kept; ties break on the
-smallest `namespace/name`. This keeps the original Ingress as the single
-reference for an equivalent request.
+**Cross-source dedup.** A case is deduplicated only between an Ingress-derived
+and an HTTPRoute-derived case of the same request shape: host, SNI, scheme,
+method, path, headers, and family. When the two produce the same shape, the
+Ingress case is kept and the HTTPRoute case is dropped; a note the dropped case
+carried (for example from `RequestRedirect` or `URLRewrite`) is lost by design.
+Cases from two Ingresses, or from two HTTPRoutes, are not merged: they keep
+their distinct `caseID`, which still hashes `Source` and `Note`, exactly as
+today. This keeps the original Ingress as the single reference for an
+equivalent request.
 
 **Ingress-only plans stay byte-identical.** With no Gateway or HTTPRoute input
 the emitted plan is unchanged, including case IDs order and content; existing
@@ -135,4 +141,4 @@ against real output before golden fixtures are committed.
 ## Sources
 
 - GitHub issue #123, `task: record ADR for Gateway API plan input`.
-- Roadmap items 2 and 3, investigation of 2026-12-13.
+- Investigation of 2026-12-13.
