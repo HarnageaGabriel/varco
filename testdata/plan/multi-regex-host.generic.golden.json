@@ -187,6 +187,47 @@
       "note": "the trailing dot is the fully-qualified form of the host; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
     },
     {
+      "id": "a90b4813fb0d",
+      "host": "api.example.com",
+      "sni": "api.example.com",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/api/v1/items(/|$)(.*)",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
+    },
+    {
       "id": "9069e0f331f9",
       "host": "api.example.com",
       "sni": "api.example.com",

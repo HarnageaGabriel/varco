@@ -122,7 +122,8 @@
             "default-backend",
             "unmatched-route",
             "host-variant",
-            "head"
+            "head",
+            "websocket-handshake"
           ]
         },
         "source": {
