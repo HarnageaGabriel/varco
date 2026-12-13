@@ -131,6 +131,15 @@ type builder struct {
 	// of them, chosen once every resource is processed, so the plan does not
 	// depend on the order of the input.
 	plannedPaths map[string][]string
+	// gatewayHosts holds the resolved hostnames of every HTTPRoute, so the
+	// plan-wide families cover Gateway API hosts too (ADR 0015).
+	gatewayHosts []resolvedRule
+	// gatewayTLS marks hosts an HTTPRoute serves over TLS through a parent
+	// Gateway listener. It is kept apart from tlsHosts so Gateway API input
+	// never changes the scheme of an Ingress-derived case.
+	gatewayTLS map[string]bool
+	// gatewayCatchAll marks hosts that declare a PathPrefix "/" match.
+	gatewayCatchAll map[string]bool
 }
 
 // resolvedRule is the effective host of one rule, resolved once.
@@ -249,13 +258,15 @@ func newBuilder(options Options) *builder {
 		options.Profile = ProfileNginx
 	}
 	return &builder{
-		options:      options,
-		profile:      profile,
-		plan:         Plan{Profile: planProfile},
-		regexHosts:   map[string]bool{},
-		regexSources: map[string]regexSource{},
-		tlsHosts:     map[string]bool{},
-		plannedPaths: map[string][]string{},
+		options:         options,
+		profile:         profile,
+		plan:            Plan{Profile: planProfile},
+		regexHosts:      map[string]bool{},
+		regexSources:    map[string]regexSource{},
+		tlsHosts:        map[string]bool{},
+		plannedPaths:    map[string][]string{},
+		gatewayTLS:      map[string]bool{},
+		gatewayCatchAll: map[string]bool{},
 	}
 }
 
@@ -281,7 +292,6 @@ func (b *builder) run(resources []ingress.Ingress) {
 		b.addResource(index, resource)
 	}
 	b.included = included
-	b.addSyntheticCases()
 }
 
 // addSyntheticCases appends the plan-wide families, all derived from the plan as
@@ -304,14 +314,15 @@ func (b *builder) addSyntheticCases() {
 			sni = defaultBackendHost
 		}
 		b.appendCase(Case{
-			Host:   defaultBackendHost,
-			SNI:    sni,
-			Scheme: scheme,
-			Method: MethodGet,
-			Path:   "/",
-			Family: FamilyDefaultBackend,
-			Source: Source{Ingress: syntheticIngress},
-			Note:   "an unknown host exercises the default backend and, over HTTPS, the default certificate",
+			Host:      defaultBackendHost,
+			SNI:       sni,
+			Scheme:    scheme,
+			Method:    MethodGet,
+			Path:      "/",
+			Family:    FamilyDefaultBackend,
+			Source:    Source{Ingress: syntheticIngress},
+			synthetic: true,
+			Note:      "an unknown host exercises the default backend and, over HTTPS, the default certificate",
 		})
 	}
 	var hostOrder []string
@@ -331,6 +342,18 @@ func (b *builder) addSyntheticCases() {
 			}
 		}
 	}
+	for _, resolved := range b.gatewayHosts {
+		if !resolved.ok {
+			continue
+		}
+		if !seen[resolved.host] {
+			seen[resolved.host] = true
+			hostOrder = append(hostOrder, resolved.host)
+		}
+		if resolved.concrete {
+			concrete[resolved.host] = true
+		}
+	}
 	hasCatchAll := make(map[string]bool)
 	for index, resource := range b.included {
 		for ruleIndex, rule := range resource.Rules {
@@ -345,23 +368,27 @@ func (b *builder) addSyntheticCases() {
 			}
 		}
 	}
+	for host := range b.gatewayCatchAll {
+		hasCatchAll[host] = true
+	}
 	for _, host := range hostOrder {
 		if hasCatchAll[host] {
 			continue
 		}
 		scheme, sni := SchemeHTTP, ""
-		if b.tlsHosts[host] {
+		if b.tlsHosts[host] || b.gatewayTLS[host] {
 			scheme, sni = SchemeHTTPS, host
 		}
 		b.appendCase(Case{
-			Host:   host,
-			SNI:    sni,
-			Scheme: scheme,
-			Method: MethodGet,
-			Path:   unmatchedRoutePath,
-			Family: FamilyUnmatchedRoute,
-			Source: Source{Ingress: syntheticIngress},
-			Note:   "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend",
+			Host:      host,
+			SNI:       sni,
+			Scheme:    scheme,
+			Method:    MethodGet,
+			Path:      unmatchedRoutePath,
+			Family:    FamilyUnmatchedRoute,
+			Source:    Source{Ingress: syntheticIngress},
+			synthetic: true,
+			Note:      "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend",
 		})
 	}
 	b.addHostScopedCases(hostOrder, concrete)
@@ -385,7 +412,7 @@ func (b *builder) addHostScopedCases(hostOrder []string, concrete map[string]boo
 			continue
 		}
 		scheme, sni := SchemeHTTP, ""
-		if b.tlsHosts[host] {
+		if b.tlsHosts[host] || b.gatewayTLS[host] {
 			scheme, sni = SchemeHTTPS, host
 		}
 		port := ":443"
@@ -393,14 +420,15 @@ func (b *builder) addHostScopedCases(hostOrder []string, concrete map[string]boo
 			port = ":80"
 		}
 		b.appendCase(Case{
-			Host:   host,
-			SNI:    sni,
-			Scheme: scheme,
-			Method: MethodHead,
-			Path:   path,
-			Family: FamilyHead,
-			Source: Source{Ingress: syntheticIngress},
-			Note:   "HEAD on the smallest planned path of the host; the comparison shows only whether old and new handle HEAD equivalently (RFC 9110 section 9.3.2)",
+			Host:      host,
+			SNI:       sni,
+			Scheme:    scheme,
+			Method:    MethodHead,
+			Path:      path,
+			Family:    FamilyHead,
+			Source:    Source{Ingress: syntheticIngress},
+			synthetic: true,
+			Note:      "HEAD on the smallest planned path of the host; the comparison shows only whether old and new handle HEAD equivalently (RFC 9110 section 9.3.2)",
 		})
 		for _, variant := range []struct {
 			value string
@@ -411,15 +439,16 @@ func (b *builder) addHostScopedCases(hostOrder []string, concrete map[string]boo
 			{host + port, "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default"},
 		} {
 			b.appendCase(Case{
-				Host:    host,
-				SNI:     sni,
-				Scheme:  scheme,
-				Method:  MethodGet,
-				Path:    path,
-				Headers: []Header{{Name: hostHeaderName, Values: []string{variant.value}}},
-				Family:  FamilyHostVariant,
-				Source:  Source{Ingress: syntheticIngress},
-				Note:    joinNotes(variant.note, "SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"),
+				Host:      host,
+				SNI:       sni,
+				Scheme:    scheme,
+				Method:    MethodGet,
+				Path:      path,
+				Headers:   []Header{{Name: hostHeaderName, Values: []string{variant.value}}},
+				Family:    FamilyHostVariant,
+				Source:    Source{Ingress: syntheticIngress},
+				Note:      joinNotes(variant.note, "SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"),
+				synthetic: true,
 			})
 		}
 		b.appendCase(Case{
@@ -434,9 +463,10 @@ func (b *builder) addHostScopedCases(hostOrder []string, concrete map[string]boo
 				{Name: "Sec-WebSocket-Version", Values: []string{"13"}},
 				{Name: "Upgrade", Values: []string{"websocket"}},
 			},
-			Family: FamilyWebsocketHandshake,
-			Source: Source{Ingress: syntheticIngress},
-			Note:   "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)",
+			Family:    FamilyWebsocketHandshake,
+			Source:    Source{Ingress: syntheticIngress},
+			synthetic: true,
+			Note:      "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)",
 		})
 	}
 }
@@ -830,6 +860,36 @@ func dotSegments(path string) string {
 // doubleSlash repeats the leading slash before the path (blog behavior 5).
 func doubleSlash(path string) string {
 	return "//" + strings.TrimPrefix(path, "/")
+}
+
+// regexMeta are the characters that make ingress-nginx match a path as a
+// regular expression. A dot is deliberately absent: /v1.0 is a common literal.
+const regexMeta = "^$()[]{}*+?|\\"
+
+func containsRegexMeta(path string) bool {
+	return strings.ContainsAny(path, regexMeta)
+}
+
+// regexSample reduces a regex path to one literal request path, or reports
+// that it cannot. Both profiles call it: the nginx profile for regex paths and
+// the Gateway API planner for RegularExpression matches (ADR 0015).
+func regexSample(pattern string) (string, bool) {
+	candidate := strings.TrimPrefix(pattern, "^")
+	if !strings.HasPrefix(candidate, "/") {
+		return "", false
+	}
+	for _, suffix := range []string{"(/|$)(.*)", "(/|$)", "(/.*)", "/(.*)", "/.*", "(.*)"} {
+		if literal, ok := strings.CutSuffix(candidate, suffix); ok {
+			if literal == "" || containsRegexMeta(literal) {
+				return "", false
+			}
+			return strings.TrimSuffix(literal, "/") + "/" + probeSegment, true
+		}
+	}
+	if containsRegexMeta(candidate) {
+		return "", false
+	}
+	return candidate, true
 }
 
 // joinNotes drops empty notes and joins the rest with a semicolon.
