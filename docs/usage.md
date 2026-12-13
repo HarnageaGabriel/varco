@@ -5,20 +5,20 @@
 All three read only what you pass them; nothing sends traffic without `diff` or `run`:
 
 - **`varco diff`** sends one request (or a few paths) to two endpoints and reports the differences directly. Fastest way to check one route; no manifests needed.
-- **`varco plan`** derives the probe cases `run` would execute from Ingress manifests (`-f`, or a live cluster with `--from-cluster`) and lists what it cannot test. Sends nothing, contacts nothing (outside `kubectl get` with `--from-cluster`). The flags of every command are in the [command reference](reference/README.md).
+- **`varco plan`** derives the probe cases `run` would execute from Ingress and Gateway API manifests (`-f`, or a live cluster with `--from-cluster`) and lists what it cannot test. Sends nothing, contacts nothing (outside `kubectl get` with `--from-cluster`). The flags of every command are in the [command reference](reference/README.md).
 - **`varco run`** executes a plan against the two endpoints and evaluates the observed differences through the policy layer with a verdict per [ADR 0007](adr/0007-verdict-model.md). Start with `--dry-run` to see the requests a run would send.
 
 A step-by-step cutover rehearsal, from two controllers side by side to a green CI run, is in [cookbook.md](cookbook.md).
 
 ## varco plan
 
-Reads Kubernetes Ingress manifests and prints the probe cases `varco run` will execute, plus what varco cannot test. Nothing is sent to the network and no cluster is contacted.
+Reads Kubernetes Ingress and Gateway API manifests and prints the probe cases `varco run` will execute, plus what varco cannot test. Nothing is sent to the network and no cluster is contacted.
 
 ```sh
 varco plan -f ingress.yaml --format json
 ```
 
-Flags: `-f <file|directory|->` (repeatable; directories are walked recursively over `*.yaml`, `*.yml` and `*.json`, sorted by path), `--format (table|json)`, `--ingress-class NAME`, `--default-host HOST`, `--profile (nginx|generic)`. Manifests must be `networking.k8s.io/v1`; `kind: List` and multi-document streams are accepted and other kinds are ignored. Exit code 0 means a plan was produced (unsupported findings are part of the output); a plan with no cases still exits 0 but warns on stderr, so a wrong directory or `--ingress-class` is visible before a run. 2 is a usage or manifest parse error, 4 means the report could not be written. The failures behind these codes and their fixes are in [troubleshooting.md](troubleshooting.md). Case families, findings and the stable JSON schema are documented in [plan.md](plan.md).
+Flags: `-f <file|directory|->` (repeatable; directories are walked recursively over `*.yaml`, `*.yml` and `*.json`, sorted by path), `--format (table|json)`, `--ingress-class NAME`, `--default-host HOST`, `--profile (nginx|generic)`. Ingress manifests must be `networking.k8s.io/v1`; Gateway API manifests must be `gateway.networking.k8s.io/v1` with `kind: Gateway` or `kind: HTTPRoute` ([ADR 0015](adr/0015-gateway-api-plan-input.md)). `kind: List` and multi-document streams are accepted, and one input may mix Ingress and Gateway API documents: both parsers read the same bytes, an equivalent HTTPRoute case is dropped in favor of the Ingress case, and a `v1beta1` resource of either API is refused with exit 2. Other kinds are ignored in Ingress-only input; when the input carries Gateway API resources they are reported as `VAR-PLAN-0012` warnings instead. `--ingress-class` applies to Ingress resources only; Gateway API routes are planned regardless of it. Exit code 0 means a plan was produced (unsupported findings are part of the output); a plan with no cases still exits 0 but warns on stderr, so a wrong directory or `--ingress-class` is visible before a run. 2 is a usage or manifest parse error, 4 means the report could not be written. The failures behind these codes and their fixes are in [troubleshooting.md](troubleshooting.md). Case families, findings and the stable JSON schema are documented in [plan.md](plan.md).
 
 `--profile` picks the planner behavior ([ADR 0008](adr/0008-planner-profiles.md)): `nginx` (default) adds the ingress-nginx annotation families; `generic` is controller-agnostic, plans only the core HTTP families, and warns that annotations are ignored (`VAR-PLAN-0009`). The top-level `profile` of the JSON output records which one was used.
 
@@ -27,7 +27,10 @@ Flags: `-f <file|directory|->` (repeatable; directories are walked recursively o
 ```sh
 varco plan -f ./manifests --ingress-class nginx --format table
 varco plan -f - --format json < ingress.yaml
+varco plan -f ingress.yaml -f converted-gateway.yaml --format json
 ```
+
+The last form plans the original Ingresses and the converted Gateway API output together, for example after an `ingress2gateway` migration: varco verifies equivalence between the two endpoints and never validates the conversion itself.
 
 ### Reading from a cluster
 
@@ -62,7 +65,8 @@ rules:
 Executes a plan against two endpoints, evaluates the differences through a
 separate policy layer with an optional exceptions file, and prints a verdict per
 [ADR 0007](adr/0007-verdict-model.md). The plan is either
-`varco plan --format json` output or manifests planned in-process.
+`varco plan --format json` output or manifests planned in-process; `-f` accepts
+the same Ingress and Gateway API inputs as `varco plan`, including mixed streams.
 
 ```sh
 varco run --plan plan.json --old 10.0.0.1 --new 10.0.0.2

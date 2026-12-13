@@ -261,7 +261,7 @@ func TestPlanReportsUnreadableStdin(t *testing.T) {
 // Source: internal/cli/plan.go parseInput; a path the operating system refuses
 // to open is reported as a read error, never as a manifest diagnostic.
 func TestParseInputReportsUnopenablePath(t *testing.T) {
-	if _, err := parseInput("invalid\x00name.yaml", stdin()); err == nil {
+	if _, _, _, err := parseInput("invalid\x00name.yaml", stdin()); err == nil {
 		t.Fatal("parseInput() = nil error, want the open error")
 	}
 }

@@ -16,7 +16,7 @@ varco plan [options]
 |---|---|---|---|
 | `-controller-configmap` | `string` | `ingress-nginx/ingress-nginx-controller` | controller ConfigMap as NAMESPACE/NAME (empty disables) |
 | `-default-host` | `string` | `""` | host for rules that declare none |
-| `-f` | `value` | `""` | Ingress manifest file, directory, or - for stdin (repeatable) |
+| `-f` | `value` | `""` | Ingress or Gateway API manifest file, directory, or - for stdin (repeatable) |
 | `-format` | `string` | `table` | table or json |
 | `-from-cluster` | `bool` | `false` | read Ingresses and the controller ConfigMap with kubectl get |
 | `-ingress-class` | `string` | `""` | plan only Ingress resources of this class |
