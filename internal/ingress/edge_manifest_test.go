@@ -698,3 +698,19 @@ func TestParseSizeLimitEdges(t *testing.T) {
 		edgeManifestError(t, err, "VAR-PLAN-0003: manifest input exceeds the 8388608-byte limit")
 	})
 }
+
+// Source: the YAML 1.2 specification (aliases). A List whose items are not a
+// literal list would otherwise parse to nothing.
+func TestParseRefusesNonLiteralListItems(t *testing.T) {
+	for _, input := range []string{
+		"apiVersion: v1\nkind: List\nbase: &b []\nitems: *b\n",
+		"apiVersion: v1\nkind: List\nitems: none\n",
+	} {
+		if _, err := Parse(strings.NewReader(input)); err == nil {
+			t.Fatalf("parsed %q without error", input)
+		}
+	}
+	if _, err := Parse(strings.NewReader("apiVersion: v1\nkind: List\nitems:\n")); err != nil {
+		t.Fatalf("null items: %v", err)
+	}
+}

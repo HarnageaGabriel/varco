@@ -364,8 +364,9 @@ func parseList(root yaml.Node) ([]Resource, []Skipped, error) {
 		}
 		return nil, nil, nil
 	}
-	if items.Kind != yaml.SequenceNode {
-		return nil, nil, nil
+	// An alias or other non-list value would be walked as empty and lose routes.
+	if items.Kind != yaml.SequenceNode && items.Tag != "!!null" {
+		return nil, nil, manifestError("List items must be a literal list")
 	}
 	var resources []Resource
 	var skipped []Skipped

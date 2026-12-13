@@ -205,8 +205,9 @@ func parseList(root yaml.Node) ([]Ingress, error) {
 		}
 		return nil, nil
 	}
-	if items.Kind != yaml.SequenceNode {
-		return nil, nil
+	// An alias or other non-list value would be walked as empty and lose routes.
+	if items.Kind != yaml.SequenceNode && items.Tag != "!!null" {
+		return nil, manifestError("List items must be a literal list")
 	}
 	var resources []Ingress
 	for _, item := range items.Content {
