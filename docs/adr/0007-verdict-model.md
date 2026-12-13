@@ -73,3 +73,18 @@ that could not be observed.
 The text above is left as it was written: the last bullet of Consequences
 described the state of the code when the ADR was accepted, not a decision
 that differs from it.
+
+## Update 2026-12-13
+
+A run that observed nothing is never `EQUIVALENT`. When zero cases were
+executed — an empty plan, or every case skipped or excluded — the aggregate
+verdict is `INCONCLUSIVE` and the exit code is 3 (`internal/model/model.go`,
+`Verdict`). A verdict of `EQUIVALENT` on zero cases let a pipeline pass having
+tested nothing (issue #132).
+
+- `varco plan` keeps exit code 0 for an empty plan but warns on stderr that it
+  produced no cases, so a wrong directory or `--ingress-class` is visible
+  before a run (`internal/cli/plan.go`, `runPlan`).
+- `varco diff` already exits 3 when no path could be compared (every probe
+  failed); a proven difference on any path still exits 1
+  (`internal/cli/cli.go`, `runDiff`).

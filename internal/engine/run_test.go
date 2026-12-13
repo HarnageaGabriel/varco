@@ -74,6 +74,21 @@ func TestRunEquivalentHTTP(t *testing.T) {
 	}
 }
 
+// Source: docs/exit-codes.md; a run that executed no cases observed nothing
+// and is INCONCLUSIVE, never EQUIVALENT.
+func TestRunNoCasesIsInconclusive(t *testing.T) {
+	oldServer, newServer := httpServer(t, 200, "same"), httpServer(t, 200, "same")
+	config := httpConfig(t, oldServer, newServer)
+	config.Cases = nil
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(64)}, probe.Do)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeInconclusive || report.Coverage.Planned != 0 || report.Coverage.Executed != 0 {
+		t.Fatalf("verdict=%s coverage=%+v", report.Verdict, report.Coverage)
+	}
+}
+
 // Source: docs/run.md Run provenance; the report records the tool, the start
 // instant from the injected clock, the executed plan digest and the run
 // conditions, and no input value.

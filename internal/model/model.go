@@ -215,8 +215,13 @@ type RunReport struct {
 
 // Verdict derives the aggregate outcome from per-case outcomes (ADR 0007): a
 // proven difference outweighs missing data, and missing data outweighs a clean
-// run. It never hides either.
+// run. It never hides either. A report with no cases observed nothing, so it
+// is INCONCLUSIVE, never EQUIVALENT; skipped cases stay in the list as
+// INCONCLUSIVE evaluations, so an empty list means zero executed cases.
 func Verdict(report RunReport) Outcome {
+	if len(report.Cases) == 0 {
+		return OutcomeInconclusive
+	}
 	verdict := OutcomeEquivalent
 	for _, item := range report.Cases {
 		switch item.Outcome {
