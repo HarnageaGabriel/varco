@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -901,6 +902,64 @@ func TestRunOneSidedProbeFailureWithRepeat(t *testing.T) {
 			if test.want == model.OutcomeInconclusive {
 				if !strings.Contains(evaluation.Error, string(diag.CodeEndpointUnreachable)) {
 					t.Fatalf("error = %q", evaluation.Error)
+				}
+				return
+			}
+			if len(evaluation.Differences) != 1 {
+				t.Fatalf("differences = %+v", evaluation.Differences)
+			}
+			difference := evaluation.Differences[0]
+			if difference.Code != diag.CodeCompareProbe || difference.Field != "probe.timeout" || difference.Old != "timeout" || difference.New != "status 200" {
+				t.Fatalf("difference = %+v", difference)
+			}
+		})
+	}
+}
+
+// Source: docs/adr/0013-one-sided-probe-failure.md; the answering side's
+// repeats are checked for instability like the normal path: an unstable status
+// makes the case INCONCLUSIVE with "unstable status", other unstable fields are
+// reported without changing the one-sided difference.
+func TestRunOneSidedProbeFailureWithUnstableAnswer(t *testing.T) {
+	timeoutErr := fmt.Errorf("probe: %w", context.DeadlineExceeded)
+	tests := []struct {
+		name         string
+		answers      []result.Result
+		want         model.Outcome
+		wantUnstable []string
+	}{
+		{name: "status 200 then 500", answers: []result.Result{{StatusCode: 200}, {StatusCode: 500}}, want: model.OutcomeInconclusive, wantUnstable: []string{"status"}},
+		{name: "unstable body", answers: []result.Result{{StatusCode: 200, BodySHA256: "a"}, {StatusCode: 200, BodySHA256: "b"}}, want: model.OutcomeDifferent, wantUnstable: []string{"body"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := edgesContext(t)
+			defer cancel()
+			config := edgeConfig(t, []model.ProbeCase{edgeCase("a", "h", "/a")})
+			config.Repeat = 2
+			var newProbes atomic.Int32
+			report, err := Run(ctx, config, fakeClock{ticksOf(8)}, func(_ context.Context, request probe.Request) (result.Result, error) {
+				if request.Endpoint.Addr.String() == "10.0.0.1" {
+					return result.Result{}, timeoutErr
+				}
+				return test.answers[newProbes.Add(1)-1], nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if newProbes.Load() != 2 {
+				t.Fatalf("new probes = %d, want the new side to answer every repeat", newProbes.Load())
+			}
+			evaluation := report.Cases[0]
+			if evaluation.Outcome != test.want {
+				t.Fatalf("evaluation = %+v", evaluation)
+			}
+			if !slices.Equal(evaluation.Unstable.New, test.wantUnstable) || len(evaluation.Unstable.Old) != 0 {
+				t.Fatalf("unstable = %+v", evaluation.Unstable)
+			}
+			if test.want == model.OutcomeInconclusive {
+				if evaluation.Error != "unstable status" || len(evaluation.Differences) != 0 {
+					t.Fatalf("evaluation = %+v", evaluation)
 				}
 				return
 			}

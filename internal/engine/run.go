@@ -331,7 +331,10 @@ func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limite
 // working endpoint; the failing side is the observed behavior. A side that
 // answered an earlier repeat before failing is instability of that endpoint,
 // and any other probe error stays INCONCLUSIVE with VAR-NET-0001: it may be a
-// transient network fault rather than a behavioral difference.
+// transient network fault rather than a behavioral difference. The answering
+// side's repeats are checked for instability like the normal path: an unstable
+// status makes the case INCONCLUSIVE, other unstable fields are reported
+// without changing the one-sided verdict.
 func oneSidedProbeEvaluation(item model.ProbeCase, side string, failure probeFailure, failed, answered []result.Result, config RunConfig) (model.Evaluation, error) {
 	if len(failed) > 0 {
 		return inconclusiveProbeEvaluation(item, failure)
@@ -339,6 +342,21 @@ func oneSidedProbeEvaluation(item model.ProbeCase, side string, failure probeFai
 	field, ok := oneSidedFailureField(failure.err)
 	if !ok {
 		return inconclusiveProbeEvaluation(item, failure)
+	}
+	answeredUnstable := unstableFields(item.Path, answered)
+	unstable := model.Unstable{}
+	if side == model.EndpointOld {
+		unstable.New = answeredUnstable
+	} else {
+		unstable.Old = answeredUnstable
+	}
+	if slices.Contains(answeredUnstable, "status") {
+		evaluation := baseEvaluation(item)
+		evaluation.Outcome = model.OutcomeInconclusive
+		evaluation.Differences = []model.Difference{}
+		evaluation.Error = unstableStatusReason
+		evaluation.Unstable = unstable
+		return evaluation, nil
 	}
 	failureValue := "timeout"
 	if field == "probe.handshake" {
@@ -351,7 +369,8 @@ func oneSidedProbeEvaluation(item model.ProbeCase, side string, failure probeFai
 	} else {
 		difference.Old, difference.New = answeredValue, failureValue
 	}
-	evaluation := policy.Evaluate(item, []compare.Difference{difference}, config.Exceptions, config.Now, model.Unstable{})
+	evaluation := policy.Evaluate(item, []compare.Difference{difference}, config.Exceptions, config.Now, unstable)
+	evaluation.Unstable = unstable
 	if evaluation.Outcome == model.OutcomeDifferent {
 		evaluation.Explanations = explain.Explain(evaluation, evaluation.Family)
 	}

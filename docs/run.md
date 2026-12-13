@@ -290,7 +290,10 @@ difference ([ADR 0013](adr/0013-one-sided-probe-failure.md)). With `--repeat`
 greater than 1, the failing side must have produced no successful observation at
 all while the other side answered every repeat; a side that answered an earlier
 repeat and then failed stays `INCONCLUSIVE` with `VAR-NET-0001`. Two failed
-sides, or any other probe error, stay `INCONCLUSIVE` with `VAR-NET-0001`.
+sides, or any other probe error, stay `INCONCLUSIVE` with `VAR-NET-0001`. The
+answering side's repeats are checked for instability like any other case: an
+unstable status makes the case `INCONCLUSIVE` with `unstable status`, while
+other unstable fields are reported without changing the one-sided verdict.
 
 ### Coverage
 

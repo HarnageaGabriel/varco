@@ -31,7 +31,10 @@ with `match.field: probe.timeout` or `probe.handshake` like any other field.
 With `--repeat` greater than 1, this applies only when the failing side produced
 no successful observation at all in the case and the other side answered every
 repeat; a side that answered an earlier repeat and then failed is instability of
-that endpoint, so the case stays `INCONCLUSIVE` with `VAR-NET-0001`.
+that endpoint, so the case stays `INCONCLUSIVE` with `VAR-NET-0001`. The
+answering side's repeats are checked for instability like the normal path: an
+unstable status makes the case `INCONCLUSIVE` with `unstable status`, and other
+unstable fields are reported without changing the one-sided verdict.
 
 **Every other probe error stays inconclusive.** Two failed sides, a
 non-timeout/non-handshake I/O error, or a diagnostic error keeps the case
