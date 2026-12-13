@@ -52,7 +52,7 @@ func pathsByFamily(result Plan) map[string][]string {
 // the declared-route families only; the synthetic families have their own test.
 func isSyntheticFamily(family string) bool {
 	switch family {
-	case FamilyDefaultBackend, FamilyUnmatchedRoute, FamilyHead, FamilyHostVariant:
+	case FamilyDefaultBackend, FamilyUnmatchedRoute, FamilyHead, FamilyHostVariant, FamilyWebsocketHandshake:
 		return true
 	default:
 		return false
@@ -105,6 +105,111 @@ func TestBuildUnmatchedRouteSkippedForCatchAll(t *testing.T) {
 		if item.Family == FamilyUnmatchedRoute {
 			t.Fatalf("catch-all host planned an unmatched-route case: %#v", item)
 		}
+	}
+}
+
+// TestBuildWebsocketHandshakeCases covers the websocket-handshake family: one
+// GET with the fixed RFC 6455 opening handshake per concrete host on the
+// smallest planned path of that host, in both profiles (ADR 0005). The key is
+// the RFC 6455 section 1.3 example, so the case carries no credential.
+func TestBuildWebsocketHandshakeCases(t *testing.T) {
+	tlsHost := pathIngress("api", "api.example.com", "/api", "Prefix", nil)
+	tlsHost.TLS = []ingress.TLS{{Hosts: []string{"api.example.com"}}}
+	resources := []ingress.Ingress{
+		tlsHost,
+		pathIngress("large", "shop.example.com", "/b", "Prefix", nil),
+		pathIngress("small", "shop.example.com", "/a", "Prefix", nil),
+		pathIngress("edge", "*.example.com", "/", "Prefix", nil),
+	}
+	wantHeaders := []Header{
+		{Name: "Connection", Values: []string{"Upgrade"}},
+		{Name: "Sec-WebSocket-Key", Values: []string{websocketKey}},
+		{Name: "Sec-WebSocket-Version", Values: []string{"13"}},
+		{Name: "Upgrade", Values: []string{"websocket"}},
+	}
+	for _, profile := range []string{ProfileNginx, ProfileGeneric} {
+		result := Build(resources, Options{Profile: profile})
+		handshakes := make([]Case, 0, 2)
+		for _, item := range result.Cases {
+			if item.Family == FamilyWebsocketHandshake {
+				handshakes = append(handshakes, item)
+			}
+		}
+		if len(handshakes) != 2 {
+			t.Fatalf("profile %s: websocket-handshake cases = %#v, want one per concrete host", profile, handshakes)
+		}
+		for _, item := range handshakes {
+			if item.Method != MethodGet || item.Source.Ingress != syntheticIngress {
+				t.Fatalf("profile %s: websocket-handshake case = %#v", profile, item)
+			}
+			if !reflect.DeepEqual(item.Headers, wantHeaders) {
+				t.Fatalf("profile %s: handshake headers = %#v, want %#v", profile, item.Headers, wantHeaders)
+			}
+			if !strings.Contains(item.Note, "RFC 6455 section 1.3") {
+				t.Fatalf("profile %s: handshake note = %q", profile, item.Note)
+			}
+			switch item.Host {
+			case "api.example.com":
+				if item.Scheme != SchemeHTTPS || item.SNI != "api.example.com" || item.Path != "/api" {
+					t.Fatalf("tls handshake case = %#v", item)
+				}
+			case "shop.example.com":
+				if item.Scheme != SchemeHTTP || item.SNI != "" || item.Path != "/a" {
+					t.Fatalf("handshake case does not use the smallest planned path: %#v", item)
+				}
+			default:
+				t.Fatalf("websocket-handshake case for a non-concrete host: %#v", item)
+			}
+		}
+		reversed := Build([]ingress.Ingress{resources[3], resources[2], resources[1], resources[0]}, Options{Profile: profile})
+		if !reflect.DeepEqual(result.Cases, reversed.Cases) {
+			t.Fatalf("profile %s: the handshake cases depend on the input order", profile)
+		}
+	}
+}
+
+// TestValidateCaseConnection proves the safety rule of the websocket-handshake
+// family: a Connection header is accepted only as the single value Upgrade of
+// that family together with an Upgrade header; every other Connection value is
+// rejected (ADR 0005; internal/probe accepts exactly the same pair).
+func TestValidateCaseConnection(t *testing.T) {
+	pair := []Header{
+		{Name: "Connection", Values: []string{"Upgrade"}},
+		{Name: "Upgrade", Values: []string{"websocket"}},
+	}
+	tests := []struct {
+		name    string
+		family  string
+		headers []Header
+		wantOK  bool
+	}{
+		{name: "the handshake pair", family: FamilyWebsocketHandshake, headers: pair, wantOK: true},
+		{name: "no connection header", family: FamilyBase, wantOK: true},
+		{name: "close", family: FamilyWebsocketHandshake, headers: []Header{{Name: "Connection", Values: []string{"close"}}}},
+		{name: "keep-alive", family: FamilyBase, headers: []Header{{Name: "Connection", Values: []string{"keep-alive"}}}},
+		{name: "two values", family: FamilyWebsocketHandshake, headers: []Header{{Name: "Connection", Values: []string{"Upgrade", "keep-alive"}}}},
+		{name: "missing Upgrade header", family: FamilyWebsocketHandshake, headers: []Header{{Name: "Connection", Values: []string{"Upgrade"}}}},
+		{name: "empty Upgrade values", family: FamilyWebsocketHandshake, headers: []Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{}},
+		}},
+		{name: "empty-string Upgrade value", family: FamilyWebsocketHandshake, headers: []Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{""}},
+		}},
+		{name: "blank Upgrade value", family: FamilyWebsocketHandshake, headers: []Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{" "}},
+		}},
+		{name: "the pair on another family", family: FamilyBase, headers: pair},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			item := Case{Host: "app.example.com", Path: "/", Family: test.family, Headers: test.headers}
+			if reason := validateCase(item); (reason == "") != test.wantOK {
+				t.Fatalf("validateCase = %q, wantOK = %v", reason, test.wantOK)
+			}
+		})
 	}
 }
 

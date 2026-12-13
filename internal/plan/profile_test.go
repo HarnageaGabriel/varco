@@ -42,17 +42,18 @@ func TestGenericProfileExcludesNginxFamiliesAndFindings(t *testing.T) {
 		FamilyRedirectAnnotation: true,
 	}
 	allowed := map[string]bool{
-		FamilyBase:           true,
-		FamilySubpath:        true,
-		FamilyPrefixBoundary: true,
-		FamilyTrailingSlash:  true,
-		FamilyDotSegments:    true,
-		FamilyDoubleSlash:    true,
-		FamilyHTTPRedirect:   true,
-		FamilyDefaultBackend: true,
-		FamilyUnmatchedRoute: true,
-		FamilyHead:           true,
-		FamilyHostVariant:    true,
+		FamilyBase:               true,
+		FamilySubpath:            true,
+		FamilyPrefixBoundary:     true,
+		FamilyTrailingSlash:      true,
+		FamilyDotSegments:        true,
+		FamilyDoubleSlash:        true,
+		FamilyHTTPRedirect:       true,
+		FamilyDefaultBackend:     true,
+		FamilyUnmatchedRoute:     true,
+		FamilyHead:               true,
+		FamilyHostVariant:        true,
+		FamilyWebsocketHandshake: true,
 	}
 	for _, item := range result.Cases {
 		if forbidden[item.Family] {

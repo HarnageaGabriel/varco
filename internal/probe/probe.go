@@ -98,8 +98,8 @@ func Do(ctx context.Context, request Request) (result.Result, error) {
 	}
 	request.Headers = headers
 	upgrade := wantUpgrade(request.Headers)
-	if upgrade && !hasHeader(request.Headers, "Upgrade") {
-		return result.Result{}, diagnosticError(diag.CodeInvalidFlag, "request header Connection: Upgrade requires an Upgrade header", nil)
+	if upgrade && !hasHeaderValue(request.Headers, "Upgrade") {
+		return result.Result{}, diagnosticError(diag.CodeInvalidFlag, "request header Connection: Upgrade requires a non-empty Upgrade header", nil)
 	}
 	for _, header := range request.Headers {
 		if CredentialHeader(header.Name) {
@@ -275,10 +275,14 @@ func upgradeConnection(values []string) bool {
 	return len(values) == 1 && strings.EqualFold(values[0], "Upgrade")
 }
 
-func hasHeader(headers []result.Header, name string) bool {
+func hasHeaderValue(headers []result.Header, name string) bool {
 	for _, header := range headers {
 		if strings.EqualFold(header.Name, name) {
-			return true
+			for _, value := range header.Values {
+				if strings.TrimSpace(value) != "" {
+					return true
+				}
+			}
 		}
 	}
 	return false

@@ -213,6 +213,18 @@ func TestDoRejectsNonUpgradeConnection(t *testing.T) {
 			{Name: "Connection", Values: []string{"Upgrade"}},
 			{Name: "Upgrade", Values: []string{"websocket\r\nX: y"}},
 		}},
+		{"empty Upgrade values", []result.Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{}},
+		}},
+		{"empty-string Upgrade value", []result.Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{""}},
+		}},
+		{"blank Upgrade value", []result.Header{
+			{Name: "Connection", Values: []string{"Upgrade"}},
+			{Name: "Upgrade", Values: []string{" "}},
+		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
