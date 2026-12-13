@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -30,6 +31,9 @@ const (
 	// maxSkippedKindLength bounds the kind echoed for a skipped document: the
 	// kind comes from untrusted input, so a huge value must not bloat the report.
 	maxSkippedKindLength = 64
+	// maxSkippedNameLength bounds the namespace and name echoed for a skipped
+	// document, matching the Kubernetes length limit for both.
+	maxSkippedNameLength = 253
 )
 
 // Recognized resource kinds.
@@ -135,12 +139,13 @@ type QueryParamMatch struct {
 
 // BackendRef is one backend the rule forwards matched requests to.
 type BackendRef struct {
-	Group     string `json:"group,omitempty"`
-	Kind      string `json:"kind,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
-	Name      string `json:"name"`
-	Port      int    `json:"port,omitempty"`
-	Weight    int    `json:"weight,omitempty"`
+	Group     string   `json:"group,omitempty"`
+	Kind      string   `json:"kind,omitempty"`
+	Namespace string   `json:"namespace,omitempty"`
+	Name      string   `json:"name"`
+	Port      int      `json:"port,omitempty"`
+	Weight    *int     `json:"weight,omitempty"`
+	Filters   []Filter `json:"filters,omitempty"`
 }
 
 // Filter is one rule filter. The payloads are copied verbatim; the planner
@@ -316,36 +321,50 @@ func parseRoot(document yaml.Node) ([]Resource, []Skipped, error) {
 	}
 }
 
-// skippedObject records the identity of an unsupported document. The kind is
-// bounded because it comes from untrusted input; the namespace and name are
-// best-effort, since the document is skipped regardless of its body.
+// skippedObject records the identity of an unsupported document. The kind,
+// namespace and name come from untrusted input, so each is bounded and stripped
+// of control characters; the identity is best-effort, since the document is
+// skipped regardless of its body.
 func skippedObject(root yaml.Node, kind string) Skipped {
-	skipped := Skipped{Kind: boundKind(kind)}
+	skipped := Skipped{Kind: boundSkipped(kind, maxSkippedKindLength)}
 	if metadata, ok := mappingValue(root, "metadata"); ok {
 		var raw rawMetadata
 		if err := metadata.Decode(&raw); err == nil {
-			skipped.Namespace = raw.Namespace
-			skipped.Name = raw.Name
+			skipped.Namespace = boundSkipped(raw.Namespace, maxSkippedNameLength)
+			skipped.Name = boundSkipped(raw.Name, maxSkippedNameLength)
 		}
 	}
 	return skipped
 }
 
-// boundKind caps the length of a kind echoed for a skipped document.
-func boundKind(kind string) string {
-	if len(kind) <= maxSkippedKindLength {
-		return kind
+// boundSkipped caps the length of an identity value echoed for a skipped
+// document and drops its control characters.
+func boundSkipped(value string, limit int) string {
+	if len(value) > limit {
+		// Cutting by bytes may split a rune; drop the partial one.
+		value = strings.ToValidUTF8(value[:limit], "")
 	}
-	// Cutting by bytes may split a rune; drop the partial one.
-	return strings.ToValidUTF8(kind[:maxSkippedKindLength], "")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, value)
 }
 
 // parseList walks the items of a kind: List document without decoding them into
 // typed structs first. The document validation performed first bounds this
-// recursion.
+// recursion. Items supplied through a YAML merge key are refused, since the
+// walk would silently lose them.
 func parseList(root yaml.Node) ([]Resource, []Skipped, error) {
 	items, ok := mappingValue(root, "items")
-	if !ok || items.Kind != yaml.SequenceNode {
+	if !ok {
+		if hasMergeKey(root) {
+			return nil, nil, manifestError("List items must be declared explicitly, not through a YAML merge key")
+		}
+		return nil, nil, nil
+	}
+	if items.Kind != yaml.SequenceNode {
 		return nil, nil, nil
 	}
 	var resources []Resource
@@ -372,6 +391,17 @@ func mappingValue(node yaml.Node, key string) (yaml.Node, bool) {
 		}
 	}
 	return yaml.Node{}, false
+}
+
+// hasMergeKey reports whether a mapping node carries a YAML merge key (<<).
+func hasMergeKey(node yaml.Node) bool {
+	for index := 0; index < len(node.Content); index += 2 {
+		key := node.Content[index]
+		if key.Kind == yaml.ScalarNode && key.Value == "<<" && key.Tag == "!!merge" {
+			return true
+		}
+	}
+	return false
 }
 
 // documentRoot unwraps the document node and reports whether it holds content.
@@ -476,12 +506,21 @@ type rawQueryParamMatch struct {
 }
 
 type rawBackendRef struct {
-	Group     string `yaml:"group"`
-	Kind      string `yaml:"kind"`
-	Namespace string `yaml:"namespace"`
-	Name      string `yaml:"name"`
-	Port      int    `yaml:"port"`
-	Weight    int    `yaml:"weight"`
+	Group     string      `yaml:"group"`
+	Kind      string      `yaml:"kind"`
+	Namespace string      `yaml:"namespace"`
+	Name      string      `yaml:"name"`
+	Port      int         `yaml:"port"`
+	Weight    *int        `yaml:"weight"`
+	Filters   []rawFilter `yaml:"filters"`
+}
+
+func (raw rawBackendRef) convert() BackendRef {
+	ref := BackendRef{Group: raw.Group, Kind: raw.Kind, Namespace: raw.Namespace, Name: raw.Name, Port: raw.Port, Weight: raw.Weight}
+	for _, filter := range raw.Filters {
+		ref.Filters = append(ref.Filters, filter.convert())
+	}
+	return ref
 }
 
 type rawFilter struct {
@@ -571,7 +610,7 @@ func (raw rawRule) convert() Rule {
 		rule.Filters = append(rule.Filters, filter.convert())
 	}
 	for _, ref := range raw.BackendRefs {
-		rule.BackendRefs = append(rule.BackendRefs, BackendRef(ref))
+		rule.BackendRefs = append(rule.BackendRefs, ref.convert())
 	}
 	return rule
 }
@@ -591,7 +630,7 @@ func (raw rawFilter) convert() Filter {
 		filter.URLRewrite = raw.URLRewrite.convert()
 	}
 	if raw.RequestMirror != nil {
-		ref := BackendRef(raw.RequestMirror.BackendRef)
+		ref := raw.RequestMirror.BackendRef.convert()
 		filter.RequestMirror = &ref
 	}
 	if raw.ExtensionRef != nil {

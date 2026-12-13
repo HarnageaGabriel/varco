@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -441,7 +442,7 @@ spec:
 				HTTPRoute: &HTTPRoute{
 					ParentRefs: []ParentRef{{Group: "gateway.networking.k8s.io", Kind: "Gateway", Namespace: "infra", Name: "edge", SectionName: "http", Port: 80}},
 					Rules: []Rule{{BackendRefs: []BackendRef{{
-						Group: "multicluster.x-k8s.io", Kind: "ServiceImport", Namespace: "backends", Name: "checkout", Port: 8080, Weight: 5,
+						Group: "multicluster.x-k8s.io", Kind: "ServiceImport", Namespace: "backends", Name: "checkout", Port: 8080, Weight: intPtr(5),
 					}}}},
 				},
 			}},
@@ -631,6 +632,8 @@ func assertDiagnostic(t *testing.T, err error, code diag.Code, sub string) {
 		t.Fatalf("diagnostic code = %s, want %s", diagnostic.Diagnostic.Code, code)
 	}
 }
+
+func intPtr(value int) *int { return &value }
 
 // TestManifestErrorsPutTheCodeFirst mirrors the Ingress parser contract: every
 // manifest failure names the diagnostic code first and the document after it.
@@ -886,7 +889,7 @@ items:
 }
 
 // TestParseSkippedKindIsBounded checks that a huge kind from untrusted input is
-// capped in the reported value. Source: internal/gateway/gateway.go boundKind.
+// capped in the reported value. Source: internal/gateway/gateway.go boundSkipped.
 func TestParseSkippedKindIsBounded(t *testing.T) {
 	huge := strings.Repeat("K", maxSkippedKindLength+100)
 	input := "apiVersion: v1\nkind: " + huge + "\nmetadata:\n  name: big\n"
@@ -903,6 +906,197 @@ func TestParseSkippedKindIsBounded(t *testing.T) {
 	if skipped[0].Name != "big" {
 		t.Fatalf("name = %q, want big", skipped[0].Name)
 	}
+}
+
+// TestParseSkippedIdentityIsBounded checks that the namespace and name echoed
+// for a skipped document are capped like the kind, and that control characters
+// are dropped from all three. Source: internal/gateway/gateway.go boundSkipped.
+func TestParseSkippedIdentityIsBounded(t *testing.T) {
+	input := "apiVersion: v1\nkind: \"Bad\\x01Kind\"\nmetadata:\n  namespace: \"ns\\x02" + strings.Repeat("n", 300) + "\"\n  name: \"na\\x03me\"\n"
+	_, skipped, err := Parse(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	want := Skipped{Kind: "BadKind", Namespace: "ns" + strings.Repeat("n", 250), Name: "name"}
+	if len(skipped) != 1 || !reflect.DeepEqual(skipped[0], want) {
+		t.Fatalf("skipped = %#v, want %#v", skipped, want)
+	}
+}
+
+// TestParseBackendRefFilters checks that filters declared on a backendRef are
+// captured per backend instead of being dropped. Source: the Gateway API v1
+// specification (HTTPBackendRef.filters,
+// https://gateway-api.sigs.k8s.io/reference/spec/).
+func TestParseBackendRefFilters(t *testing.T) {
+	input := `
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: backend-filters
+spec:
+  rules:
+    - backendRefs:
+        - name: checkout
+          port: 8080
+          filters:
+            - type: RequestHeaderModifier
+              requestHeaderModifier:
+                set:
+                  - name: x-backend
+                    value: checkout
+        - name: canary
+          port: 8080
+`
+	got, _, err := Parse(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if len(got) != 1 || got[0].HTTPRoute == nil || len(got[0].HTTPRoute.Rules) != 1 {
+		t.Fatalf("Parse() = %#v, want one HTTPRoute with one rule", got)
+	}
+	want := []BackendRef{
+		{Name: "checkout", Port: 8080, Filters: []Filter{{
+			Type:                  "RequestHeaderModifier",
+			RequestHeaderModifier: &HeaderModifier{Set: []Header{{Name: "x-backend", Value: "checkout"}}},
+		}}},
+		{Name: "canary", Port: 8080},
+	}
+	if !reflect.DeepEqual(got[0].HTTPRoute.Rules[0].BackendRefs, want) {
+		t.Fatalf("backendRefs = %#v, want %#v", got[0].HTTPRoute.Rules[0].BackendRefs, want)
+	}
+}
+
+// TestParseBackendRefWeight checks that an explicit weight of 0 is kept apart
+// from an unset weight, in the model and in its JSON rendering. Source: the
+// Gateway API v1 specification (HTTPBackendRef.weight,
+// https://gateway-api.sigs.k8s.io/reference/spec/).
+func TestParseBackendRefWeight(t *testing.T) {
+	input := `
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: weights
+spec:
+  rules:
+    - backendRefs:
+        - name: zero
+          port: 80
+          weight: 0
+        - name: unset
+          port: 80
+`
+	got, _, err := Parse(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if len(got) != 1 || got[0].HTTPRoute == nil || len(got[0].HTTPRoute.Rules) != 1 {
+		t.Fatalf("Parse() = %#v, want one HTTPRoute with one rule", got)
+	}
+	refs := got[0].HTTPRoute.Rules[0].BackendRefs
+	if len(refs) != 2 {
+		t.Fatalf("backendRefs = %#v, want two", refs)
+	}
+	if refs[0].Weight == nil || *refs[0].Weight != 0 {
+		t.Fatalf("explicit weight = %#v, want a pointer to 0", refs[0].Weight)
+	}
+	if refs[1].Weight != nil {
+		t.Fatalf("unset weight = %#v, want nil", refs[1].Weight)
+	}
+	explicit, err := json.Marshal(refs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(explicit), `"weight":0`) {
+		t.Fatalf("explicit weight JSON = %s, want weight 0 rendered", explicit)
+	}
+	unset, err := json.Marshal(refs[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(unset), "weight") {
+		t.Fatalf("unset weight JSON = %s, want weight omitted", unset)
+	}
+}
+
+// TestParseListItemsMustBeExplicit checks that a List whose items arrive
+// through a YAML merge key is refused instead of parsing to nothing, that a
+// List with two items keys is refused, and that merge keys elsewhere keep
+// working. Sources: the YAML 1.2 specification (merge keys) and
+// internal/gateway/gateway.go parseList.
+func TestParseListItemsMustBeExplicit(t *testing.T) {
+	t.Run("items from a merge key are rejected", func(t *testing.T) {
+		input := `
+defaults: &defaults
+  items:
+    - apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      metadata:
+        name: merged
+apiVersion: v1
+kind: List
+<<: *defaults
+`
+		_, _, err := Parse(strings.NewReader(input))
+		assertDiagnostic(t, err, diag.CodePlanManifest, "merge key")
+	})
+	t.Run("duplicate items keys are rejected", func(t *testing.T) {
+		input := `
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: first
+items:
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: second
+`
+		_, _, err := Parse(strings.NewReader(input))
+		assertDiagnostic(t, err, diag.CodePlanManifest, `mapping key "items" already defined`)
+	})
+	t.Run("explicit items beside a merge key still parse", func(t *testing.T) {
+		input := `
+extra: &extra
+  metadata:
+    name: ignored
+apiVersion: v1
+kind: List
+<<: *extra
+items:
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: explicit
+`
+		got, _, err := Parse(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("Parse() error = %v", err)
+		}
+		if len(got) != 1 || got[0].Name != "explicit" {
+			t.Fatalf("Parse() = %#v, want one HTTPRoute named explicit", got)
+		}
+	})
+	t.Run("merge keys outside a List still parse", func(t *testing.T) {
+		input := `
+defaults: &defaults
+  namespace: prod
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  <<: *defaults
+  name: merged
+`
+		got, _, err := Parse(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("Parse() error = %v", err)
+		}
+		if len(got) != 1 || got[0].Key() != "prod/merged" {
+			t.Fatalf("Parse() = %#v, want one HTTPRoute prod/merged", got)
+		}
+	})
 }
 
 func TestSkippedKey(t *testing.T) {

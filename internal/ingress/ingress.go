@@ -195,10 +195,17 @@ func parseRoot(document yaml.Node) ([]Ingress, error) {
 
 // parseList walks the items of a kind: List document without decoding them into
 // typed structs first, so a nested non-Ingress item is ignored cheaply. The
-// document validation performed first bounds this recursion.
+// document validation performed first bounds this recursion. Items supplied
+// through a YAML merge key are refused, since the walk would silently lose them.
 func parseList(root yaml.Node) ([]Ingress, error) {
 	items, ok := mappingValue(root, "items")
-	if !ok || items.Kind != yaml.SequenceNode {
+	if !ok {
+		if hasMergeKey(root) {
+			return nil, manifestError("List items must be declared explicitly, not through a YAML merge key")
+		}
+		return nil, nil
+	}
+	if items.Kind != yaml.SequenceNode {
 		return nil, nil
 	}
 	var resources []Ingress
@@ -223,6 +230,17 @@ func mappingValue(node yaml.Node, key string) (yaml.Node, bool) {
 		}
 	}
 	return yaml.Node{}, false
+}
+
+// hasMergeKey reports whether a mapping node carries a YAML merge key (<<).
+func hasMergeKey(node yaml.Node) bool {
+	for index := 0; index < len(node.Content); index += 2 {
+		key := node.Content[index]
+		if key.Kind == yaml.ScalarNode && key.Value == "<<" && key.Tag == "!!merge" {
+			return true
+		}
+	}
+	return false
 }
 
 // documentRoot unwraps the document node and reports whether it holds content.

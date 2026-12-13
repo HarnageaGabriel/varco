@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 // FuzzParse checks that no manifest can panic the parser and that parsing is
@@ -42,6 +43,14 @@ func FuzzParse(f *testing.F) {
 		for _, skipped := range firstSkipped {
 			if len(skipped.Kind) > maxSkippedKindLength {
 				t.Fatalf("skipped kind length = %d, want at most %d", len(skipped.Kind), maxSkippedKindLength)
+			}
+			if len(skipped.Namespace) > maxSkippedNameLength || len(skipped.Name) > maxSkippedNameLength {
+				t.Fatalf("skipped identity exceeds the %d-byte bound: %#v", maxSkippedNameLength, skipped)
+			}
+			for _, value := range []string{skipped.Kind, skipped.Namespace, skipped.Name} {
+				if strings.ContainsFunc(value, unicode.IsControl) {
+					t.Fatalf("skipped identity %q contains control characters", value)
+				}
 			}
 		}
 		second, secondSkipped, err := Parse(bytes.NewReader(data))
