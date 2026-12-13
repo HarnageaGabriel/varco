@@ -312,7 +312,8 @@ names ([ADR 0003](adr/0003-probe-safety.md)).
 
 A case is `INCONCLUSIVE` when it could not be observed, and the aggregate
 verdict is `INCONCLUSIVE` when no case is `DIFFERENT` and at least one case is
-`INCONCLUSIVE` ([ADR 0007](adr/0007-verdict-model.md);
+`INCONCLUSIVE`, or when no case was executed at all
+([ADR 0007](adr/0007-verdict-model.md);
 [`internal/model/model.go`](../internal/model/model.go), `Verdict`). The
 process exit code is `3` ([exit-codes.md](exit-codes.md)).
 

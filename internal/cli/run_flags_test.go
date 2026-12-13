@@ -114,12 +114,15 @@ func TestRunCommandTrustFlags(t *testing.T) {
 	t.Run("exclude-path removes every case", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		args := append(append([]string{}, base...), "--plan", "-", "--format", "json", "--exclude-path", "/", "--old", stableAddr, "--new", stableAddr)
-		if code := Run(args, strings.NewReader(oneCase), &stdout, &stderr); code != 0 {
+		if code := Run(args, strings.NewReader(oneCase), &stdout, &stderr); code != 3 {
 			t.Fatalf("code=%d stderr=%q", code, stderr.String())
 		}
 		runReport := decodeRunReport(t, stdout.Bytes())
 		if runReport.Excluded != 1 || runReport.Coverage.Planned != 0 {
 			t.Fatalf("excluded=%d planned=%d", runReport.Excluded, runReport.Coverage.Planned)
+		}
+		if runReport.Verdict != model.OutcomeInconclusive || runReport.Coverage.Executed != 0 {
+			t.Fatalf("verdict=%s executed=%d, want INCONCLUSIVE with zero executed cases", runReport.Verdict, runReport.Coverage.Executed)
 		}
 	})
 

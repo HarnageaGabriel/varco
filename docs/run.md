@@ -308,6 +308,9 @@ other unstable fields are reported without changing the one-sided verdict.
 `EQUIVALENT` means equivalent on the covered cases. `planned` is the number of
 cases, `skipped` the cases a cancellation never ran, and
 `executed = planned - skipped`. Every report states what was not covered.
+A run that executed no cases observed nothing: with `executed=0` (an empty
+plan, or every case skipped or excluded) the verdict is `INCONCLUSIVE` and the
+exit code is 3, never `EQUIVALENT`.
 
 ### Explanations
 
@@ -331,7 +334,8 @@ case whose family and differing fields match the trigger.
 
 `0` when the verdict is `EQUIVALENT`, `1` for `DIFFERENT`, `3` for
 `INCONCLUSIVE`, `2` for usage or configuration errors, `4` for internal errors.
-A proven difference outranks missing data: `1` wins over `3`. See
+A proven difference outranks missing data: `1` wins over `3`. A run that
+executed zero cases is `INCONCLUSIVE` (exit 3), never `EQUIVALENT`. See
 [exit-codes.md](exit-codes.md).
 
 ## Examples

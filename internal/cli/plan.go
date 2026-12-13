@@ -88,6 +88,11 @@ func runPlan(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		result.Warnings = append(result.Warnings, plan.ConfigMapWarnings(controllerConfig)...)
 	}
 	sort.Slice(result.Warnings, func(i, j int) bool { return warningLess(result.Warnings[i], result.Warnings[j]) })
+	if len(result.Cases) == 0 {
+		// A plan with no cases would let a run pass having tested nothing;
+		// warn without changing the exit code (docs/plan.md).
+		_, _ = fmt.Fprintln(stderr, "warning: plan produced no cases; check the manifest input and --ingress-class")
+	}
 	var err error
 	if *format == "json" {
 		err = writePlanJSON(stdout, result)

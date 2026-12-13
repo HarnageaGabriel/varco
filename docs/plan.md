@@ -32,7 +32,11 @@ a larger input is rejected with `VAR-PLAN-0003`.
 
 Exit codes: `0` when a plan was produced, even if it contains unsupported
 findings (findings are part of the output, not an error), `2` for usage errors
-and manifest parse errors, `4` if the report cannot be written.
+and manifest parse errors, `4` if the report cannot be written. A plan with no
+cases still exits 0 but prints `warning: plan produced no cases` on stderr, so
+a wrong directory or `--ingress-class` is visible before a run; `varco run` on
+such a plan is `INCONCLUSIVE` (exit 3), never `EQUIVALENT`
+([exit-codes.md](exit-codes.md)).
 
 ## Accepted manifests
 
