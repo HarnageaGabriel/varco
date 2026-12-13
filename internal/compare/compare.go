@@ -254,8 +254,28 @@ func compareCertificate(add func(diag.Code, string, string, string), oldCert, ne
 		{"not_after", oldCert.NotAfter.UTC().Format("2006-01-02T15:04:05Z"), newCert.NotAfter.UTC().Format("2006-01-02T15:04:05Z")},
 		{"fingerprint", oldCert.Fingerprint, newCert.Fingerprint},
 		{"dns_sans", strings.Join(oldCert.DNSNames, ","), strings.Join(newCert.DNSNames, ",")},
+		{"chain", renderCertificateChain(oldCert.Chain), renderCertificateChain(newCert.Chain)},
 	}
 	for _, field := range fields {
 		add(diag.CodeCompareCertificate, "certificate."+field.name, field.old, field.new)
 	}
+}
+
+// renderCertificateChain renders the chain in handshake order, so a changed
+// intermediate is observable even when the leaf fields are equal. Self-signed
+// certificates after the leaf are trust anchors clients ignore, so they are
+// skipped (issue #113); the "...+N more" cut marker is never self-signed and
+// stays.
+func renderCertificateChain(chain []result.ChainCertificate) string {
+	if len(chain) == 0 {
+		return "(absent)"
+	}
+	parts := make([]string, 0, len(chain))
+	for i, certificate := range chain {
+		if i > 0 && certificate.Subject == certificate.Issuer {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s{issuer=%q,fingerprint=%s}", certificate.Subject, certificate.Issuer, certificate.Fingerprint))
+	}
+	return strings.Join(parts, ", ")
 }
