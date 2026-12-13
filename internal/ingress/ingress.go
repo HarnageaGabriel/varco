@@ -103,7 +103,7 @@ func Parse(r io.Reader) ([]Ingress, error) {
 		if err != nil {
 			return nil, documentError(index, err)
 		}
-		if err := validateDocument(document); err != nil {
+		if err := ValidateDocument(document); err != nil {
 			return nil, documentError(index, err)
 		}
 		found, err := parseRoot(document)
@@ -127,9 +127,11 @@ func documentError(index int, err error) error {
 	return manifestError("document %d: %v", index, err)
 }
 
-// validateDocument bounds every YAML node kind before typed decoding. The
-// explicit stack avoids making validation itself vulnerable to deep input.
-func validateDocument(document yaml.Node) error {
+// ValidateDocument bounds every YAML node kind before typed decoding: at most
+// 64 levels of nesting and 100000 nodes, the limits every manifest parser
+// shares (ADR 0010). The explicit stack avoids making validation itself
+// vulnerable to deep input.
+func ValidateDocument(document yaml.Node) error {
 	type pendingNode struct {
 		node  *yaml.Node
 		depth int

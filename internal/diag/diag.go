@@ -60,6 +60,9 @@ const (
 	// CodePlanIngressClassExcluded reports an Ingress excluded from the plan
 	// because its class does not match the requested one.
 	CodePlanIngressClassExcluded Code = "VAR-PLAN-0011"
+	// CodePlanUnsupportedKind reports a Gateway API manifest document whose
+	// kind varco does not plan.
+	CodePlanUnsupportedKind Code = "VAR-PLAN-0012"
 )
 
 // Severity is a diagnostic impact level.
@@ -161,6 +164,7 @@ func List() []Entry {
 		{Code: CodePlanConfigMap, Area: "PLAN", Title: "Controller ConfigMap setting", Severity: SeverityWarning, Description: "An ingress-nginx controller ConfigMap setting can change observable request or response behavior and is not encoded in an Ingress manifest.", Remediation: "Compare the value on both controllers and verify the behavior against the ingress-nginx ConfigMap documentation."},
 		{Code: CodePlanAnnotationsIgnored, Area: "PLAN", Title: "Annotations ignored by profile", Severity: SeverityWarning, Description: "The generic profile ignores controller annotations instead of interpreting their routing behavior.", Remediation: "Use the nginx profile when annotation-driven behavior is under test, or verify the annotations against the target controller."},
 		{Code: CodePlanIngressClassExcluded, Area: "PLAN", Title: "Ingress excluded by class filter", Severity: SeverityWarning, Description: "An Ingress was excluded from the plan because its class does not match the requested one, so no case was planned for it.", Remediation: "Plan without the class filter, or with the class the Ingress declares. The exclusion is reported because it can change the plan: an excluded use-regex Ingress makes ingress-nginx match every path of its host as a regex, and the planner computes that host scope over the included resources only, so the change would stay invisible."},
+		{Code: CodePlanUnsupportedKind, Area: "PLAN", Title: "Unsupported manifest kind", Severity: SeverityWarning, Description: "A document in a Gateway API manifest is not an HTTPRoute, a Gateway or a List, so varco cannot plan it. The document is skipped and its kind reported as a warning, so the rest of the manifest still plans. Ingress documents are owned by the Ingress parser and are skipped silently.", Remediation: "Export only the Gateway API resources varco plans, or remove the unsupported document from the manifest."},
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Code < entries[j].Code })
 	return entries

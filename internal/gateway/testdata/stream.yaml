@@ -1,0 +1,36 @@
+# Source: Gateway API v1 specification, HTTPRoute and Gateway
+# (https://gateway-api.sigs.k8s.io/reference/spec/); a multi-document YAML
+# stream as accepted by docs/plan.md for Ingress manifests.
+# VERIFY: expectations written from the spec, not captured from real
+# ingress2gateway output (ingress2gateway is not available offline).
+---
+# comment only document
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+spec:
+  parentRefs:
+    - name: edge
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 80
+---
+null

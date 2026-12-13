@@ -1,0 +1,35 @@
+# Source: Gateway API v1 specification, HTTPRoute and Gateway
+# (https://gateway-api.sigs.k8s.io/reference/spec/); kind List as printed by
+# `kubectl get -o yaml`.
+# VERIFY: expectations written from the spec, not captured from real
+# ingress2gateway output (ingress2gateway is not available offline).
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: Gateway
+    metadata:
+      name: edge
+    spec:
+      gatewayClassName: envoy
+      listeners:
+        - name: http
+          port: 80
+          protocol: HTTP
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: status
+    spec:
+      hostnames:
+        - status.example.com
+      parentRefs:
+        - name: edge
+      rules:
+        - matches:
+            - path:
+                type: PathPrefix
+                value: /status
+          backendRefs:
+            - name: status
+              port: 80
