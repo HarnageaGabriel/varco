@@ -22,7 +22,7 @@ inputs:
   version:
     description: varco release tag to download and verify.
     required: false
-    default: v0.1.3
+    default: v0.1.4
   allow-inconclusive:
     description: >-
       Opt in to passing the gate on INCONCLUSIVE (exit code 3). Default false:

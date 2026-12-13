@@ -37,7 +37,7 @@ verify its attestation, reads no other secret and writes no credential.
 | `new` | required | New endpoint address (`IP`, or `IP:port`). |
 | `manifests` | `manifests` | Path to the Ingress manifests the plan is derived from. |
 | `exceptions` | `varco/exceptions.yaml` | Path to the accepted-difference policy file. |
-| `version` | `v0.1.3` | The pinned varco release tag to download and verify. |
+| `version` | `v0.1.4` | The pinned varco release tag to download and verify. |
 | `allow-inconclusive` | `false` | Opt in to passing the gate on `INCONCLUSIVE`. |
 | `token` | the job's `GITHUB_TOKEN` | Token for the release download and attestation. |
 
