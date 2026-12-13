@@ -1,0 +1,280 @@
+name: varco compare
+description: >-
+  Verify a pinned varco release (sha256 checksum and build attestation, before
+  extracting it), plan probes from the Ingress manifests in the repository,
+  compare two endpoints, publish the report and gate the job on the verdict.
+
+inputs:
+  old:
+    description: Old endpoint address (IP, or IP:port for a non-default port).
+    required: true
+  new:
+    description: New endpoint address (IP, or IP:port for a non-default port).
+    required: true
+  manifests:
+    description: Path to the Ingress manifests the plan is derived from.
+    required: false
+    default: manifests
+  exceptions:
+    description: Path to the accepted-difference policy file.
+    required: false
+    default: varco/exceptions.yaml
+  version:
+    description: varco release tag to download and verify.
+    required: false
+    default: v0.1.3
+  allow-inconclusive:
+    description: >-
+      Opt in to passing the gate on INCONCLUSIVE (exit code 3). Default false:
+      an unobserved case is a finding, not a pass. A proven DIFFERENT still fails.
+    required: false
+    default: 'false'
+  token:
+    description: >-
+      Token used to download the release and verify its attestation. Defaults to
+      the job's own GITHUB_TOKEN, which reads the public varco release. For a
+      release in a private repository, pass a token with read access to it.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: The exit code of the varco run (0-4), or "none" if it did not run.
+    value: ${{ steps.results.outputs.exit-code }}
+  verdict:
+    description: EQUIVALENT, DIFFERENT, INCONCLUSIVE, or ERROR.
+    value: ${{ steps.results.outputs.verdict }}
+  report:
+    description: Path to the JSON report written by the run (report.json), or empty if it wrote none.
+    value: ${{ steps.results.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate the inputs and the runner
+      shell: bash
+      env:
+        OLD: ${{ inputs.old }}
+        NEW: ${{ inputs.new }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        rm -f plan.json report.json report.txt
+        if [ "$RUNNER_OS" != "Linux" ] || [ "$RUNNER_ARCH" != "X64" ]; then
+          echo "::error::the varco action needs a Linux X64 runner (got $RUNNER_OS $RUNNER_ARCH)"
+          exit 1
+        fi
+        version_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+        if ! [[ $VERSION =~ $version_re ]]; then
+          echo '::error::version must be a release tag like v0.1.3'
+          exit 1
+        fi
+        endpoint_re='^[][A-Za-z0-9.:_-]+$'
+        if ! [[ $OLD =~ $endpoint_re ]]; then
+          echo '::error::old must be an IP or IP:port address (no spaces, newlines or other characters)'
+          exit 1
+        fi
+        if ! [[ $NEW =~ $endpoint_re ]]; then
+          echo '::error::new must be an IP or IP:port address (no spaces, newlines or other characters)'
+          exit 1
+        fi
+
+    - name: Download varco from the release
+      id: download
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VARCO_REPO: HarnageaGabriel/varco
+        VERSION: ${{ inputs.version }}
+      run: |
+        archive="varco_${VERSION#v}_linux_amd64.tar.gz"
+        mkdir -p dist
+        gh release download "$VERSION" --repo "$VARCO_REPO" --pattern "$archive" --pattern checksums.txt --dir dist
+        echo "archive=$archive" >> "$GITHUB_OUTPUT"
+
+    - name: Verify the sha256 checksum
+      shell: bash
+      env:
+        ARCHIVE: ${{ steps.download.outputs.archive }}
+      run: |
+        cd dist || exit 1
+        line=$(grep -E "^[0-9a-f]{64} [ *]${ARCHIVE}\$" checksums.txt) || {
+          echo "::error::checksums.txt has no checksum line for $ARCHIVE"
+          exit 1
+        }
+        printf '%s\n' "$line" | sha256sum --status -c - || {
+          echo '::error::sha256 checksum mismatch for the release archive'
+          exit 1
+        }
+        echo 'sha256 checksum verified'
+
+    - name: Verify the build attestation
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VARCO_REPO: HarnageaGabriel/varco
+        ARCHIVE: ${{ steps.download.outputs.archive }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        cd dist || exit 1
+        gh attestation verify "$ARCHIVE" --repo "$VARCO_REPO" \
+          --signer-workflow HarnageaGabriel/varco/.github/workflows/release.yml \
+          --source-ref "refs/tags/$VERSION"
+
+    - name: Extract varco
+      shell: bash
+      env:
+        ARCHIVE: ${{ steps.download.outputs.archive }}
+      run: |
+        tar -xzf "dist/$ARCHIVE" -C dist
+        chmod +x dist/varco
+        dist/varco version
+
+    - name: Resolve the exceptions file
+      shell: bash
+      env:
+        EXCEPTIONS: ${{ inputs.exceptions }}
+      run: |
+        if [ ! -f "$EXCEPTIONS" ]; then
+          mkdir -p "$(dirname "$EXCEPTIONS")"
+          printf 'version: 1\nexceptions: []\n' > "$EXCEPTIONS"
+          echo '::notice::no exceptions file in this repository; running with no accepted differences'
+        fi
+
+    - name: Plan the probes from the repository manifests
+      shell: bash
+      env:
+        MANIFESTS: ${{ inputs.manifests }}
+      run: |
+        code=0
+        dist/varco plan -f "$MANIFESTS" --format json > plan.json || code=$?
+        if [ "$code" -ne 0 ]; then
+          echo '::error::varco plan failed; see docs/exit-codes.md'
+          exit "$code"
+        fi
+        if ! jq -e '.cases | length > 0' plan.json >/dev/null; then
+          echo '::error::the plan has zero cases; check the manifests path'
+          exit 1
+        fi
+
+    - name: Compare the endpoints and write the JSON report
+      id: compare
+      shell: bash
+      env:
+        OLD: ${{ inputs.old }}
+        NEW: ${{ inputs.new }}
+        EXCEPTIONS: ${{ inputs.exceptions }}
+      run: |
+        code=0
+        dist/varco run --plan plan.json --old "$OLD" --new "$NEW" --exceptions "$EXCEPTIONS" --format json --output report.json || code=$?
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Compare the endpoints and write the table report
+      id: table
+      shell: bash
+      env:
+        OLD: ${{ inputs.old }}
+        NEW: ${{ inputs.new }}
+        EXCEPTIONS: ${{ inputs.exceptions }}
+      run: |
+        code=0
+        dist/varco run --plan plan.json --old "$OLD" --new "$NEW" --exceptions "$EXCEPTIONS" --format table --output report.txt || code=$?
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Record the action outputs
+      id: results
+      if: always()
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.compare.outputs.exit_code }}
+        TABLE_CODE: ${{ steps.table.outputs.exit_code }}
+      run: |
+        code="${EXIT_CODE:-none}"
+        if [ "$code" = "0" ] && [ -n "$TABLE_CODE" ] && [ "$TABLE_CODE" != "0" ]; then
+          code="$TABLE_CODE"
+        fi
+        case "$code" in
+          0) verdict=EQUIVALENT ;;
+          1) verdict=DIFFERENT ;;
+          3) verdict=INCONCLUSIVE ;;
+          *) verdict=ERROR ;;
+        esac
+        report=''
+        if [ -f report.json ]; then
+          report=report.json
+        fi
+        {
+          echo "exit-code=$code"
+          echo "verdict=$verdict"
+          echo "report=$report"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Write the job summary
+      if: always()
+      shell: bash
+      env:
+        OLD: ${{ inputs.old }}
+        NEW: ${{ inputs.new }}
+        EXIT_CODE: ${{ steps.results.outputs.exit-code }}
+      run: |
+        {
+          echo '### varco compare'
+          echo
+          echo "old endpoint: $OLD"
+          echo "new endpoint: $NEW"
+          echo "exit code: $EXIT_CODE"
+          echo
+          echo '```text'
+          if [ -f report.txt ]; then
+            cat report.txt
+          else
+            echo 'varco wrote no table report'
+          fi
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload the JSON report
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: varco-report
+        path: report.json
+        if-no-files-found: warn
+        retention-days: 30
+
+    - name: Gate on the verdict
+      if: always()
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.results.outputs.exit-code }}
+        ALLOW_INCONCLUSIVE: ${{ inputs.allow-inconclusive }}
+      run: |
+        code="${EXIT_CODE:-none}"
+        case "$code" in
+          0)
+            echo 'verdict EQUIVALENT: the endpoints are equivalent on the covered cases'
+            ;;
+          1)
+            echo '::error::verdict DIFFERENT: a difference is not accepted by policy (docs/exit-codes.md)'
+            exit 1
+            ;;
+          2)
+            echo '::error::usage or configuration error: check the plan, the exceptions file and the flags (docs/exit-codes.md)'
+            exit 2
+            ;;
+          3)
+            if [ "$ALLOW_INCONCLUSIVE" = "true" ]; then
+              echo '::warning::verdict INCONCLUSIVE: a case could not be observed or was skipped (docs/exit-codes.md)'
+            else
+              echo '::error::verdict INCONCLUSIVE: a case could not be observed or was skipped (docs/exit-codes.md)'
+              exit 3
+            fi
+            ;;
+          4)
+            echo '::error::internal error: varco failed unexpectedly (docs/exit-codes.md)'
+            exit 4
+            ;;
+          *)
+            echo '::error::varco produced no exit code; see the job log'
+            exit 1
+            ;;
+        esac
