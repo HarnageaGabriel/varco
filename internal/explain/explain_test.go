@@ -112,6 +112,12 @@ func TestExplainRules(t *testing.T) {
 			differences: []model.Difference{{Field: "header.access-control-allow-origin", Old: "*", New: "https://one.invalid"}},
 			wantID:      "ingress-nginx-cors-defaults",
 		},
+		{
+			name:        "cors actual header",
+			family:      "cors-actual",
+			differences: []model.Difference{{Field: "header.access-control-allow-origin", Old: "*", New: "https://one.invalid"}},
+			wantID:      "ingress-nginx-cors-defaults",
+		},
 	}
 
 	for _, test := range tests {

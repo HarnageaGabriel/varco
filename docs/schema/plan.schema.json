@@ -115,6 +115,7 @@
             "double-slash",
             "http-redirect",
             "cors-preflight",
+            "cors-actual",
             "rewrite",
             "app-root",
             "redirect-annotation",

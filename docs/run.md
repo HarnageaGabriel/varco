@@ -198,6 +198,18 @@ one-sided probe fields `probe.timeout` and `probe.handshake` (see
 [ADR 0013](adr/0013-one-sided-probe-failure.md)). The probe fields have no
 shorthand: match them exactly, for example `field: probe.timeout`.
 
+The compared response headers are `access-control-allow-credentials`,
+`access-control-allow-headers`, `access-control-allow-methods`,
+`access-control-allow-origin`, `access-control-expose-headers`,
+`access-control-max-age`, `cache-control`, `content-encoding`,
+`content-security-policy`, `cross-origin-embedder-policy`,
+`cross-origin-opener-policy`, `cross-origin-resource-policy`,
+`permissions-policy`, `referrer-policy`, `strict-transport-security`, `vary`,
+`x-content-type-options` and `x-frame-options`. Each is reported as
+`header.<name>` under `VAR-CMP-0003`, so `match.field: header:Vary` and
+`match.field: header:Cache-Control` accept those differences
+([ADR 0012](adr/0012-response-comparison-surface.md)).
+
 ## Report
 
 `--format json` writes a versioned `RunReport` with ordered fields:
@@ -299,7 +311,7 @@ case whose family and differing fields match the trigger.
 | `nginx-redirect-annotation` | `redirect-annotation` with a `header.location` difference or an old `status` of `301`/`302`; `permanent-redirect` and `temporal-redirect` answer with a redirect the translated configuration does not reproduce. | [ingress-nginx annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
 | `nginx-app-root` | `app-root` with a `header.location` difference; the `app-root` annotation redirects the request to the application root path. | [ingress-nginx annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
 | `nginx-default-backend` | VERIFY: `default-backend` with a `status`, `body` or certificate difference; decide the new catch-all backend and certificate. | [ingress-nginx CLI arguments](https://kubernetes.github.io/ingress-nginx/user-guide/cli-arguments/) |
-| `ingress-nginx-cors-defaults` | VERIFY: `cors-preflight` with a `header.access-control-*` difference; configure allowed origins, methods, headers and max-age explicitly. | [ingress-nginx annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
+| `ingress-nginx-cors-defaults` | VERIFY: `cors-preflight` or `cors-actual` with a `header.access-control-*` difference; configure allowed origins, methods, headers and max-age explicitly. | [ingress-nginx annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
 
 ## Exit codes
 

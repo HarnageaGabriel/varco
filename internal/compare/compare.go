@@ -64,8 +64,8 @@ type Difference struct {
 var comparedHeaders = []string{
 	"access-control-allow-credentials", "access-control-allow-headers", "access-control-allow-methods",
 	"access-control-allow-origin", "access-control-expose-headers", "access-control-max-age",
-	"content-encoding", "cross-origin-embedder-policy", "cross-origin-opener-policy", "cross-origin-resource-policy",
-	"content-security-policy", "permissions-policy", "referrer-policy", "strict-transport-security",
+	"cache-control", "content-encoding", "cross-origin-embedder-policy", "cross-origin-opener-policy", "cross-origin-resource-policy",
+	"content-security-policy", "permissions-policy", "referrer-policy", "strict-transport-security", "vary",
 	"x-content-type-options", "x-frame-options",
 }
 
