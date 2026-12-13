@@ -55,7 +55,7 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	planPath := flags.String("plan", "", "plan JSON from `varco plan --format json` (- for stdin)")
 	var inputs stringsFlag
-	flags.Var(&inputs, "f", "Ingress manifest file, directory, or - for stdin (repeatable)")
+	flags.Var(&inputs, "f", "Ingress or Gateway API manifest file, directory, or - for stdin (repeatable)")
 	ingressClass := flags.String("ingress-class", "", "plan only Ingress resources of this class")
 	defaultHost := flags.String("default-host", "", "host for rules that declare none")
 	fromCluster := flags.Bool("from-cluster", false, "read Ingresses and the controller ConfigMap with kubectl get")
@@ -366,11 +366,17 @@ func loadRunPlan(planPath string, inputs stringsFlag, stdin io.Reader, options p
 	if code != 0 {
 		return plan.Plan{}, code
 	}
-	resources, code := parseInputs(paths, stdin, stderr)
+	resources, gatewayResources, gatewaySkipped, code := parseInputs(paths, stdin, stderr)
 	if code != 0 {
 		return plan.Plan{}, code
 	}
-	return plan.Build(resources, options), 0
+	options.GatewayResources = gatewayResources
+	options.GatewaySkipped = gatewaySkipped
+	result := plan.Build(resources, options)
+	if result.Err != nil {
+		return plan.Plan{}, runDiagnosticFailure(stderr, result.Err)
+	}
+	return result, 0
 }
 
 // planCaseProblem reports why a planned case cannot be sent as written, or ""

@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,6 +36,9 @@ func TestPlanJSONMatchesGolden(t *testing.T) {
 		"app-root-redirect.yaml",
 		"list-and-others.json",
 		"hostless.yaml",
+		"gateway-routes.yaml",
+		"gateway-mixed.yaml",
+		"gateway-unsupported.yaml",
 	} {
 		t.Run(name, func(t *testing.T) {
 			input := filepath.Join(planInputDir(), name)
@@ -292,5 +297,163 @@ func TestPlanHelp(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "-f") {
 		t.Fatalf("stderr = %q", stderr)
+	}
+}
+
+// TestPlanGatewayAPIInput covers issue #128 and ADR 0015
+// (docs/adr/0015-gateway-api-plan-input.md): -f accepts Gateway API manifests
+// beside Ingress, a v1beta1 resource is refused with exit 2, and skipped kinds
+// are only reported when the input carries Gateway API resources.
+func TestPlanGatewayAPIInput(t *testing.T) {
+	mixedPath := filepath.Join(planInputDir(), "gateway-mixed.yaml")
+	mixed, err := os.ReadFile(mixedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("mixed stdin equals mixed file", func(t *testing.T) {
+		// stdin is read once and fed to both parsers, so the piped plan must
+		// equal the file plan byte for byte.
+		fileCode, fileStdout, fileStderr := runPlanCLI(t, "", "-f", mixedPath, "--format", "json")
+		code, stdout, stderr := runPlanCLI(t, string(mixed), "-f", "-", "--format", "json")
+		if code != 0 || fileCode != 0 {
+			t.Fatalf("exit codes = %d/%d; stderr = %q/%q", code, fileCode, stderr, fileStderr)
+		}
+		if stdout != fileStdout {
+			t.Fatalf("stdin plan differs from file plan:\n%s", stdout)
+		}
+		if !strings.Contains(stdout, `"HTTPRoute prod/checkout-converted"`) || !strings.Contains(stdout, `"prod/checkout"`) {
+			t.Fatalf("stdout lacks both sources:\n%s", stdout)
+		}
+	})
+
+	t.Run("beta exit 2", func(t *testing.T) {
+		for _, kind := range []string{"HTTPRoute", "Gateway"} {
+			stdin := "apiVersion: gateway.networking.k8s.io/v1beta1\nkind: " + kind + "\nmetadata:\n  name: beta\nspec: {}\n"
+			code, stdout, stderr := runPlanCLI(t, stdin, "-f", "-", "--format", "json")
+			if code != 2 {
+				t.Fatalf("%s: exit code = %d, want 2; stdout = %q", kind, code, stdout)
+			}
+			if !strings.Contains(stderr, "VAR-PLAN-0003") {
+				t.Fatalf("%s: stderr = %q, want a VAR-PLAN-0003 diagnostic", kind, stderr)
+			}
+			if stdout != "" {
+				t.Fatalf("%s: stdout = %q, want nothing", kind, stdout)
+			}
+		}
+	})
+
+	t.Run("findings exit 0", func(t *testing.T) {
+		code, stdout, stderr := runPlanCLI(t, "", "-f", filepath.Join(planInputDir(), "gateway-unsupported.yaml"), "--format", "json")
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0; stderr = %q", code, stderr)
+		}
+		if !strings.Contains(stdout, "VAR-PLAN-0012") {
+			t.Fatalf("stdout lacks the VAR-PLAN-0012 findings:\n%s", stdout)
+		}
+	})
+
+	t.Run("skipped kinds stay silent without Gateway API input", func(t *testing.T) {
+		stdin := "apiVersion: v1\nkind: Service\nmetadata:\n  name: svc\n---\n" +
+			"apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: app\nspec:\n  rules:\n    - host: app.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n"
+		code, stdout, stderr := runPlanCLI(t, stdin, "-f", "-", "--format", "json")
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0; stderr = %q", code, stderr)
+		}
+		if stderr != "" || strings.Contains(stdout, "VAR-PLAN-0012") {
+			t.Fatalf("Ingress-only input changed: stderr = %q, stdout = %s", stderr, stdout)
+		}
+	})
+
+	t.Run("skipped kinds warn beside Gateway API input", func(t *testing.T) {
+		stdin := "apiVersion: v1\nkind: Service\nmetadata:\n  name: svc\n---\n" +
+			"apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: route\nspec:\n  hostnames:\n    - app.example.com\n  rules:\n    - matches:\n        - path:\n            type: PathPrefix\n            value: /\n"
+		code, stdout, stderr := runPlanCLI(t, stdin, "-f", "-", "--format", "json")
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0; stderr = %q", code, stderr)
+		}
+		if !strings.Contains(stdout, "VAR-PLAN-0012") || !strings.Contains(stdout, `"ingress": "svc"`) {
+			t.Fatalf("stdout lacks the skipped-kind warning:\n%s", stdout)
+		}
+	})
+
+	t.Run("ingress-class filters Ingress only", func(t *testing.T) {
+		code, stdout, stderr := runPlanCLI(t, "", "-f", mixedPath, "--ingress-class", "traefik", "--format", "json")
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0; stderr = %q", code, stderr)
+		}
+		if !strings.Contains(stdout, `"HTTPRoute prod/checkout-converted"`) {
+			t.Fatalf("--ingress-class dropped the HTTPRoute cases:\n%s", stdout)
+		}
+		// The exclusion warning names the Ingress too, so only the case
+		// sources prove the filter kept the routes and dropped the Ingress.
+		var document struct {
+			Cases []struct {
+				Source struct {
+					Ingress string `json:"ingress"`
+				} `json:"source"`
+			} `json:"cases"`
+		}
+		if err := json.Unmarshal([]byte(stdout), &document); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range document.Cases {
+			if item.Source.Ingress == "prod/checkout" {
+				t.Fatalf("--ingress-class kept the filtered Ingress:\n%s", stdout)
+			}
+		}
+		if !strings.Contains(stdout, "VAR-PLAN-0011") {
+			t.Fatalf("stdout lacks the class-exclusion warning:\n%s", stdout)
+		}
+	})
+
+	t.Run("no cases still warns", func(t *testing.T) {
+		stdin := "apiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata:\n  name: edge\nspec:\n  gatewayClassName: envoy\n  listeners:\n    - name: http\n      port: 80\n      protocol: HTTP\n"
+		code, _, stderr := runPlanCLI(t, stdin, "-f", "-", "--format", "json")
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0; stderr = %q", code, stderr)
+		}
+		if !strings.Contains(stderr, "warning: plan produced no cases") {
+			t.Fatalf("stderr = %q, want the no-cases warning", stderr)
+		}
+	})
+
+	t.Run("pair bound exit 2 without output", func(t *testing.T) {
+		code, stdout, stderr := runPlanCLI(t, gatewayBoundManifest(), "-f", "-", "--format", "json")
+		if code != 2 {
+			t.Fatalf("exit code = %d, want 2; stdout = %q", code, stdout)
+		}
+		if !strings.Contains(stderr, "VAR-PLAN-0003") || !strings.Contains(stderr, "prod/big") {
+			t.Fatalf("stderr = %q, want the bound diagnostic naming the route", stderr)
+		}
+		if stdout != "" {
+			t.Fatalf("stdout = %q, want no empty plan", stdout)
+		}
+	})
+}
+
+// gatewayBoundManifest builds an HTTPRoute with 101 hostnames x 100 matches,
+// above the 10000 (host, match) pair bound of internal/plan/gateway.go.
+func gatewayBoundManifest() string {
+	var manifest strings.Builder
+	manifest.WriteString("apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  namespace: prod\n  name: big\nspec:\n  hostnames:\n")
+	for i := 0; i < 101; i++ {
+		fmt.Fprintf(&manifest, "    - h%d.example.com\n", i)
+	}
+	manifest.WriteString("  rules:\n    - matches:\n")
+	for i := 0; i < 100; i++ {
+		fmt.Fprintf(&manifest, "        - path:\n            type: PathPrefix\n            value: /p%d\n", i)
+	}
+	return manifest.String()
+}
+
+// Source: docs/usage.md; a route kind varco does not plan is reported even
+// next to Ingress-only input, so its traffic is not silently left untested.
+func TestPlanReportsUnplannedRouteKindBesideIngress(t *testing.T) {
+	stdin := "apiVersion: gateway.networking.k8s.io/v1\nkind: GRPCRoute\nmetadata:\n  name: api\n"
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"plan", "-f", "-", "--format", "json"}, strings.NewReader(stdin), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "VAR-PLAN-0012") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }

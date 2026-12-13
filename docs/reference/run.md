@@ -21,7 +21,7 @@ varco run [options]
 | `-dry-run` | `bool` | `false` | print the requests a run would send, without sending any |
 | `-exceptions` | `string` | `""` | exceptions YAML file |
 | `-exclude-path` | `value` | `""` | exclude cases whose request path matches this glob (repeatable) |
-| `-f` | `value` | `""` | Ingress manifest file, directory, or - for stdin (repeatable) |
+| `-f` | `value` | `""` | Ingress or Gateway API manifest file, directory, or - for stdin (repeatable) |
 | `-family` | `value` | `""` | run only cases of this family (repeatable) |
 | `-format` | `string` | `table` | table or json |
 | `-from-cluster` | `bool` | `false` | read Ingresses and the controller ConfigMap with kubectl get |

@@ -11,11 +11,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/HarnageaGabriel/varco/internal/diag"
+	"github.com/HarnageaGabriel/varco/internal/gateway"
 	"github.com/HarnageaGabriel/varco/internal/ingress"
 	"github.com/HarnageaGabriel/varco/internal/kube"
 	"github.com/HarnageaGabriel/varco/internal/plan"
@@ -30,7 +32,7 @@ func runPlan(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("plan", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	var inputs stringsFlag
-	flags.Var(&inputs, "f", "Ingress manifest file, directory, or - for stdin (repeatable)")
+	flags.Var(&inputs, "f", "Ingress or Gateway API manifest file, directory, or - for stdin (repeatable)")
 	format := flags.String("format", "table", "table or json")
 	ingressClass := flags.String("ingress-class", "", "plan only Ingress resources of this class")
 	defaultHost := flags.String("default-host", "", "host for rules that declare none")
@@ -66,6 +68,8 @@ func runPlan(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return configFailure(stderr, "--kube-timeout must be positive")
 	}
 	var resources []ingress.Ingress
+	var gatewayResources []gateway.Resource
+	var gatewaySkipped []gateway.Skipped
 	var controllerConfig map[string]string
 	if *fromCluster {
 		loaded, configMap, code := loadClusterPlan(*namespace, *kubeContext, *kubeconfig, *kubeTimeout, *controllerConfigmap, stderr)
@@ -78,12 +82,17 @@ func runPlan(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if code != 0 {
 			return code
 		}
-		resources, code = parseInputs(paths, stdin, stderr)
+		resources, gatewayResources, gatewaySkipped, code = parseInputs(paths, stdin, stderr)
 		if code != 0 {
 			return code
 		}
 	}
-	result := plan.Build(resources, plan.Options{IngressClass: *ingressClass, DefaultHost: *defaultHost, ControllerConfig: controllerConfig, Profile: *profile})
+	result := plan.Build(resources, plan.Options{IngressClass: *ingressClass, DefaultHost: *defaultHost, ControllerConfig: controllerConfig, Profile: *profile, GatewayResources: gatewayResources, GatewaySkipped: gatewaySkipped})
+	if result.Err != nil {
+		// A fatal planning failure (the Gateway API pair bound) must exit 2
+		// before any output: an empty plan would let a run test nothing.
+		return runDiagnosticFailure(stderr, result.Err)
+	}
 	if result.Profile == plan.ProfileNginx {
 		result.Warnings = append(result.Warnings, plan.ConfigMapWarnings(controllerConfig)...)
 	}
@@ -242,48 +251,69 @@ func expandInputs(inputs []string, stderr io.Writer) ([]string, int) {
 	return paths, 0
 }
 
-// parseInputs parses every path, in order. A manifest error is reported with
-// its VAR-PLAN-0003 code and fails the command; unreadable files are usage
-// errors.
-func parseInputs(paths []string, stdin io.Reader, stderr io.Writer) ([]ingress.Ingress, int) {
+// parseInputs parses every path, in order, with both the Ingress and the
+// Gateway API parser. A manifest error is reported with its VAR-PLAN-0003 code
+// and fails the command; unreadable files are usage errors.
+func parseInputs(paths []string, stdin io.Reader, stderr io.Writer) ([]ingress.Ingress, []gateway.Resource, []gateway.Skipped, int) {
 	var resources []ingress.Ingress
+	var gatewayResources []gateway.Resource
+	var gatewaySkipped []gateway.Skipped
 	for _, path := range paths {
-		found, err := parseInput(path, stdin)
+		found, routes, skipped, err := parseInput(path, stdin)
 		if err != nil {
 			var diagnostic *diag.Error
 			if errors.As(err, &diagnostic) {
 				_, _ = fmt.Fprintf(stderr, "%s: %s: %s\n", diagnostic.Diagnostic.Code, path, diagnostic.Diagnostic.Message)
-				return nil, 2
+				return nil, nil, nil, 2
 			}
-			return nil, configFailure(stderr, fmt.Sprintf("cannot read %s: %v", path, err))
+			return nil, nil, nil, configFailure(stderr, fmt.Sprintf("cannot read %s: %v", path, err))
 		}
 		resources = append(resources, found...)
+		gatewayResources = append(gatewayResources, routes...)
+		gatewaySkipped = append(gatewaySkipped, skipped...)
 	}
-	return resources, 0
+	if len(gatewayResources) == 0 {
+		// Without Gateway API input the skipped kinds stay silent, so an
+		// Ingress-only plan keeps its exact output (issue #128). Other route
+		// kinds are still reported: their traffic would go untested.
+		gatewaySkipped = slices.DeleteFunc(gatewaySkipped, func(skipped gateway.Skipped) bool {
+			return !isRouteKind(skipped.Kind)
+		})
+	}
+	return resources, gatewayResources, gatewaySkipped, 0
 }
 
 // parseInput reads one manifest input: stdin for -, a file otherwise. The
 // input is read through io.LimitReader so it can never exceed the parser's cap.
-func parseInput(path string, stdin io.Reader) ([]ingress.Ingress, error) {
+// The same bytes feed both parsers, because stdin can only be read once.
+func parseInput(path string, stdin io.Reader) ([]ingress.Ingress, []gateway.Resource, []gateway.Skipped, error) {
 	var reader io.Reader
 	if path == stdinInput {
 		reader = stdin
 	} else {
 		file, err := os.Open(path) //nolint:gosec // the path is the manifest the user asked to plan
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, err
 		}
 		defer func() { _ = file.Close() }()
 		reader = file
 	}
 	content, err := io.ReadAll(io.LimitReader(reader, ingress.MaxInputBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	if len(content) > ingress.MaxInputBytes {
-		return nil, manifestTooLarge()
+		return nil, nil, nil, manifestTooLarge()
 	}
-	return ingress.Parse(bytes.NewReader(content))
+	resources, err := ingress.Parse(bytes.NewReader(content))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	gatewayResources, skipped, err := gateway.Parse(bytes.NewReader(content))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return resources, gatewayResources, skipped, nil
 }
 
 // manifestTooLarge builds the VAR-PLAN-0003 diagnostic for an oversized input.
@@ -311,4 +341,13 @@ func manifestFile(name string) bool {
 	default:
 		return false
 	}
+}
+
+// isRouteKind reports a Gateway API route kind varco does not plan.
+func isRouteKind(kind string) bool {
+	switch kind {
+	case "GRPCRoute", "TCPRoute", "TLSRoute", "UDPRoute":
+		return true
+	}
+	return false
 }

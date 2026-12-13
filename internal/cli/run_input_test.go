@@ -384,6 +384,38 @@ func TestRunAcceptsValidPlanFromTestdata(t *testing.T) {
 	}
 }
 
+// TestRunManifestGatewayInput covers issue #128: run -f plans Gateway API
+// manifests beside Ingress (ADR 0015), and a fatal planning failure exits 2
+// before any request is printed.
+func TestRunManifestGatewayInput(t *testing.T) {
+	mixedPath := filepath.Join("..", "..", "testdata", "plan", "gateway-mixed.yaml")
+	args := []string{"-f", mixedPath, "--old", "127.0.0.1:8080", "--new", "127.0.0.1:8080", "--dry-run"}
+	code, stdout, stderr := runCLI(t, "", args...)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "/new-path") || !strings.Contains(stdout, "TOTAL") {
+		t.Fatalf("stdout = %q, want the HTTPRoute-only path and a summary", stdout)
+	}
+
+	beta := "apiVersion: gateway.networking.k8s.io/v1beta1\nkind: HTTPRoute\nmetadata:\n  name: beta\nspec: {}\n"
+	code, stdout, stderr = runCLI(t, beta, "-f", "-", "--old", "127.0.0.1:8080", "--new", "127.0.0.1:8080", "--dry-run")
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2; stdout = %q", code, stdout)
+	}
+	if !strings.Contains(stderr, "VAR-PLAN-0003") || stdout != "" {
+		t.Fatalf("stderr = %q, stdout = %q, want a VAR-PLAN-0003 diagnostic and no output", stderr, stdout)
+	}
+
+	code, stdout, stderr = runCLI(t, gatewayBoundManifest(), "-f", "-", "--old", "127.0.0.1:8080", "--new", "127.0.0.1:8080", "--dry-run")
+	if code != 2 {
+		t.Fatalf("bound: exit code = %d, want 2; stdout = %q", code, stdout)
+	}
+	if !strings.Contains(stderr, "VAR-PLAN-0003") || stdout != "" {
+		t.Fatalf("bound: stderr = %q, stdout = %q, want the bound diagnostic and no requests", stderr, stdout)
+	}
+}
+
 // TestRunReportFileMode covers the report file mode: the report is written
 // with 0600, like the suggested exceptions file.
 func TestRunReportFileMode(t *testing.T) {
