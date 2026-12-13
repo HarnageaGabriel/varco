@@ -9,15 +9,24 @@ type Header struct {
 	Values []string `json:"values"`
 }
 
+// ChainCertificate is one certificate of the peer chain, reduced to the
+// fields that identify it.
+type ChainCertificate struct {
+	Subject     string `json:"subject"`
+	Issuer      string `json:"issuer"`
+	Fingerprint string `json:"sha256_fingerprint"`
+}
+
 // Certificate describes the peer leaf certificate.
 type Certificate struct {
-	Subject     string    `json:"subject"`
-	Issuer      string    `json:"issuer"`
-	Serial      string    `json:"serial"`
-	NotBefore   time.Time `json:"not_before"`
-	NotAfter    time.Time `json:"not_after"`
-	Fingerprint string    `json:"sha256_fingerprint"`
-	DNSNames    []string  `json:"dns_sans"`
+	Subject     string             `json:"subject"`
+	Issuer      string             `json:"issuer"`
+	Serial      string             `json:"serial"`
+	NotBefore   time.Time          `json:"not_before"`
+	NotAfter    time.Time          `json:"not_after"`
+	Fingerprint string             `json:"sha256_fingerprint"`
+	DNSNames    []string           `json:"dns_sans"`
+	Chain       []ChainCertificate `json:"chain"`
 }
 
 // Result is the captured response from one probe.

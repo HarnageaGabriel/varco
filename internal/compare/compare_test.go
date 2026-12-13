@@ -79,6 +79,39 @@ func TestResultsCacheHeaders(t *testing.T) {
 	}
 }
 
+// Source: GitHub issue #113. A changed intermediate chain is a
+// certificate.chain difference under VAR-CMP-0005 while the leaf fields stay
+// equal; identical chains emit nothing.
+func TestResultsCertificateChain(t *testing.T) {
+	leaf := result.ChainCertificate{Subject: "leaf", Issuer: "intermediate", Fingerprint: "f1"}
+	intermediate := result.ChainCertificate{Subject: "intermediate", Issuer: "root", Fingerprint: "f2"}
+	other := result.ChainCertificate{Subject: "intermediate", Issuer: "root", Fingerprint: "f3"}
+	with := func(chain ...result.ChainCertificate) result.Result {
+		return result.Result{StatusCode: 200, Certificate: &result.Certificate{Subject: "leaf", Issuer: "intermediate", Fingerprint: "f1", Chain: chain}}
+	}
+	tests := []struct {
+		name     string
+		old, new result.Result
+		diffs    int
+	}{
+		{"identical chain", with(leaf, intermediate), with(leaf, intermediate), 0},
+		{"changed intermediate", with(leaf, intermediate), with(leaf, other), 1},
+		{"dropped intermediate", with(leaf, intermediate), with(leaf), 1},
+		{"reordered chain", with(leaf, intermediate), with(intermediate, leaf), 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := Results("/", test.old, test.new, nil, BodyPolicyNone)
+			if len(got) != test.diffs {
+				t.Fatalf("Results() = %#v", got)
+			}
+			if test.diffs == 1 && (got[0].Field != "certificate.chain" || got[0].Code != diag.CodeCompareCertificate) {
+				t.Fatalf("got[0] = %#v", got[0])
+			}
+		})
+	}
+}
+
 // Source: docs/run.md --body; the three policies parse and anything else is a
 // configuration error.
 func TestParseBodyPolicy(t *testing.T) {

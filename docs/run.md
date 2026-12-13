@@ -193,10 +193,13 @@ shorthands map onto it:
 The full comparator field set is `status`, `header.location`,
 `header.set-cookie`, `header.<response-header>` for the compared headers, the
 trailer headers as `Trailer:<Name>`, `tls.version`, `certificate.<field>`
-(`subject`, `issuer`, `not_after`, `fingerprint`, `dns_sans`), `body`, and the
+(`subject`, `issuer`, `not_after`, `fingerprint`, `dns_sans`, `chain`), `body`, and the
 one-sided probe fields `probe.timeout` and `probe.handshake` (see
 [ADR 0013](adr/0013-one-sided-probe-failure.md)). The probe fields have no
 shorthand: match them exactly, for example `field: probe.timeout`.
+`certificate.chain` covers the peer certificate chain in handshake order
+(subject, issuer and SHA-256 fingerprint per certificate), so a changed
+intermediate certificate is a difference even when the leaf fields are equal.
 
 The compared response headers are `access-control-allow-credentials`,
 `access-control-allow-headers`, `access-control-allow-methods`,

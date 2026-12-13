@@ -254,8 +254,22 @@ func compareCertificate(add func(diag.Code, string, string, string), oldCert, ne
 		{"not_after", oldCert.NotAfter.UTC().Format("2006-01-02T15:04:05Z"), newCert.NotAfter.UTC().Format("2006-01-02T15:04:05Z")},
 		{"fingerprint", oldCert.Fingerprint, newCert.Fingerprint},
 		{"dns_sans", strings.Join(oldCert.DNSNames, ","), strings.Join(newCert.DNSNames, ",")},
+		{"chain", renderCertificateChain(oldCert.Chain), renderCertificateChain(newCert.Chain)},
 	}
 	for _, field := range fields {
 		add(diag.CodeCompareCertificate, "certificate."+field.name, field.old, field.new)
 	}
+}
+
+// renderCertificateChain renders the chain in handshake order, so a changed
+// intermediate is observable even when the leaf fields are equal.
+func renderCertificateChain(chain []result.ChainCertificate) string {
+	if len(chain) == 0 {
+		return "(absent)"
+	}
+	parts := make([]string, len(chain))
+	for i, certificate := range chain {
+		parts[i] = fmt.Sprintf("%s{issuer=%q,fingerprint=%s}", certificate.Subject, certificate.Issuer, certificate.Fingerprint)
+	}
+	return strings.Join(parts, ", ")
 }

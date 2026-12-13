@@ -35,6 +35,7 @@ const (
 	maxCertificateIssuerBytes  = 1024
 	maxCertificateDNSNames     = 64
 	maxCertificateDNSNameBytes = 253
+	maxCertificateChainCerts   = 16
 	certificateCutMarker       = "..."
 )
 
@@ -325,14 +326,14 @@ func capture(response *http.Response, state *tls.ConnectionState, maxBodyBytes i
 		captured.CipherSuite = tls.CipherSuiteName(state.CipherSuite)
 		captured.ALPN = state.NegotiatedProtocol
 		if len(state.PeerCertificates) != 0 {
-			leaf := state.PeerCertificates[0]
-			captured.Certificate = captureCertificate(leaf)
+			captured.Certificate = captureCertificate(state.PeerCertificates)
 		}
 	}
 	return captured, nil
 }
 
-func captureCertificate(leaf *x509.Certificate) *result.Certificate {
+func captureCertificate(peer []*x509.Certificate) *result.Certificate {
+	leaf := peer[0]
 	fingerprint := sha256.Sum256(leaf.Raw)
 	dnsNames := captureDNSNames(leaf.DNSNames)
 	return &result.Certificate{
@@ -343,7 +344,33 @@ func captureCertificate(leaf *x509.Certificate) *result.Certificate {
 		NotAfter:    leaf.NotAfter,
 		Fingerprint: hex.EncodeToString(fingerprint[:]),
 		DNSNames:    dnsNames,
+		Chain:       captureCertificateChain(peer),
 	}
+}
+
+// captureCertificateChain captures the peer chain in handshake order (leaf
+// first), bounded like the DNS names so a hostile chain cannot grow the
+// report without limit.
+func captureCertificateChain(peer []*x509.Certificate) []result.ChainCertificate {
+	limit := len(peer)
+	cut := false
+	if limit > maxCertificateChainCerts {
+		limit = maxCertificateChainCerts
+		cut = true
+	}
+	captured := make([]result.ChainCertificate, limit, limit+1)
+	for i, certificate := range peer[:limit] {
+		fingerprint := sha256.Sum256(certificate.Raw)
+		captured[i] = result.ChainCertificate{
+			Subject:     truncateCertificateText(certificate.Subject.String(), maxCertificateSubjectBytes),
+			Issuer:      truncateCertificateText(certificate.Issuer.String(), maxCertificateIssuerBytes),
+			Fingerprint: hex.EncodeToString(fingerprint[:]),
+		}
+	}
+	if cut {
+		return append(captured, result.ChainCertificate{Subject: fmt.Sprintf("%s+%d more", certificateCutMarker, len(peer)-limit)})
+	}
+	return captured
 }
 
 func captureDNSNames(names []string) []string {
