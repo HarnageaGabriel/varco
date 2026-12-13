@@ -123,7 +123,7 @@ jobs:
               echo 'varco wrote no table report'
             fi
             echo '```'
-          } >> $GITHUB_STEP_SUMMARY
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the JSON report
         if: always()
