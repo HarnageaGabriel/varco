@@ -8,14 +8,16 @@ import (
 )
 
 // Source: docs/adr/0007-verdict-model.md: DIFFERENT wins over INCONCLUSIVE,
-// which wins over EQUIVALENT; there is no percentage threshold.
+// which wins over EQUIVALENT; there is no percentage threshold. A run that
+// executed no cases observed nothing and is INCONCLUSIVE (docs/exit-codes.md).
 func TestVerdict(t *testing.T) {
 	tests := []struct {
 		name  string
 		cases []model.Evaluation
 		want  model.Outcome
 	}{
-		{"no cases", nil, model.OutcomeEquivalent},
+		{"no cases", nil, model.OutcomeInconclusive},
+		{"empty case list", []model.Evaluation{}, model.OutcomeInconclusive},
 		{"equivalent only", []model.Evaluation{{Outcome: model.OutcomeEquivalent}}, model.OutcomeEquivalent},
 		{"inconclusive only", []model.Evaluation{{Outcome: model.OutcomeInconclusive}}, model.OutcomeInconclusive},
 		{
