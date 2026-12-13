@@ -1,0 +1,46 @@
+name: varco action
+
+on:
+  workflow_dispatch:
+    inputs:
+      old_ip:
+        description: Old endpoint address (IP, or IP:port for a non-default port)
+        required: true
+        type: string
+      new_ip:
+        description: New endpoint address (IP, or IP:port for a non-default port)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: varco-action-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Compare endpoints
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # One uses: the composite action verifies the release (checksum and
+      # attestation, before extracting it), plans, compares, publishes the report
+      # and gates the job. In your own repository replace ./ with a pinned ref
+      # that contains action.yml, e.g. HarnageaGabriel/varco@<tag or commit SHA>.
+      # The default token reads the public varco release; for a release in a
+      # private repository pass a token with read access (see docs/ci.md).
+      - name: Compare with the varco action
+        uses: ./
+        with:
+          old: ${{ inputs.old_ip }}
+          new: ${{ inputs.new_ip }}
+          manifests: manifests
+          exceptions: varco/exceptions.yaml
+          version: v0.1.3
+          allow-inconclusive: 'false'
