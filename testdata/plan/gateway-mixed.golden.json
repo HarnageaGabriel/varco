@@ -1,0 +1,320 @@
+{
+  "schema_version": 1,
+  "profile": "nginx",
+  "cases": [
+    {
+      "id": "1394a55453bb",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "//checkout",
+      "family": "double-slash",
+      "source": {
+        "ingress": "prod/checkout",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "repeated slashes are normalized or answered with 301 (blog behavior 5)"
+    },
+    {
+      "id": "90b9a7090a64",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "//new-path",
+      "family": "double-slash",
+      "source": {
+        "ingress": "HTTPRoute prod/checkout-converted",
+        "rule": 1,
+        "path": 0
+      },
+      "note": "repeated slashes are normalized or answered with 301 (blog behavior 5)"
+    },
+    {
+      "id": "4338ea7979a7",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkout",
+      "family": "base",
+      "source": {
+        "ingress": "prod/checkout",
+        "rule": 0,
+        "path": 0
+      }
+    },
+    {
+      "id": "2d3c2bc38b5a",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkout",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "shop.example.com."
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the trailing dot is the fully-qualified form of the host; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "a193863bc593",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkout",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "SHOP.EXAMPLE.COM"
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the host is case-insensitive (RFC 3986 section 3.2.2); SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "d19611d0c72a",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkout",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "shop.example.com:80"
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "ce9d70c3d2aa",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkout",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
+    },
+    {
+      "id": "e8d6cf1bd5cb",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "HEAD",
+      "path": "/checkout",
+      "family": "head",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "HEAD on the smallest planned path of the host; the comparison shows only whether old and new handle HEAD equivalently (RFC 9110 section 9.3.2)"
+    },
+    {
+      "id": "f0c3d2bb779c",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkout/",
+      "family": "trailing-slash",
+      "source": {
+        "ingress": "prod/checkout",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "declared without a trailing slash; probes the same path with an extra slash (blog behavior 4); probes slash handling, expected behavior unverified (VERIFY)"
+    },
+    {
+      "id": "37c9b16d05eb",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkout/varco-probe",
+      "family": "subpath",
+      "source": {
+        "ingress": "prod/checkout",
+        "rule": 0,
+        "path": 0
+      }
+    },
+    {
+      "id": "11e959c4db17",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/checkoutvarco",
+      "family": "prefix-boundary",
+      "source": {
+        "ingress": "prod/checkout",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "Prefix matches by path element, so /api must not match /apivarco (blog behavior 1)"
+    },
+    {
+      "id": "a975c11aa50a",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/new-path",
+      "family": "base",
+      "source": {
+        "ingress": "HTTPRoute prod/checkout-converted",
+        "rule": 1,
+        "path": 0
+      }
+    },
+    {
+      "id": "be449ad89678",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/new-path/",
+      "family": "trailing-slash",
+      "source": {
+        "ingress": "HTTPRoute prod/checkout-converted",
+        "rule": 1,
+        "path": 0
+      },
+      "note": "declared without a trailing slash; probes the same path with an extra slash"
+    },
+    {
+      "id": "1d944958890d",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/new-path/varco-probe",
+      "family": "subpath",
+      "source": {
+        "ingress": "HTTPRoute prod/checkout-converted",
+        "rule": 1,
+        "path": 0
+      }
+    },
+    {
+      "id": "981b3cf6db99",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/new-pathvarco",
+      "family": "prefix-boundary",
+      "source": {
+        "ingress": "HTTPRoute prod/checkout-converted",
+        "rule": 1,
+        "path": 0
+      },
+      "note": "PathPrefix matches by path element, so /api must not match /apivarco (Kubernetes Gateway API semantics)"
+    },
+    {
+      "id": "185e94eda35b",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco-unmatched-route",
+      "family": "unmatched-route",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend"
+    },
+    {
+      "id": "41afa75a8282",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco/../checkout",
+      "family": "dot-segments",
+      "source": {
+        "ingress": "prod/checkout",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "dot segments are resolved before matching (blog behavior 5)"
+    },
+    {
+      "id": "a03e63ee5711",
+      "host": "shop.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco/../new-path",
+      "family": "dot-segments",
+      "source": {
+        "ingress": "HTTPRoute prod/checkout-converted",
+        "rule": 1,
+        "path": 0
+      },
+      "note": "dot segments are resolved before matching (blog behavior 5)"
+    },
+    {
+      "id": "97693a99585f",
+      "host": "varco-unknown.invalid",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/",
+      "family": "default-backend",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "an unknown host exercises the default backend and, over HTTPS, the default certificate"
+    }
+  ],
+  "unsupported": [],
+  "warnings": []
+}

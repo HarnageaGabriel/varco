@@ -1,0 +1,227 @@
+# Source: Gateway API v1 specification
+# (https://gateway-api.sigs.k8s.io/reference/spec/) and ADR 0015
+# (docs/adr/0015-gateway-api-plan-input.md): unsupported constructs are
+# reported as VAR-PLAN-0012 findings, never silently planned.
+# VERIFY: expectations written from the spec, not captured from real
+# ingress2gateway output (ingress2gateway is not available offline).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  namespace: prod
+  name: edge-http
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  namespace: prod
+  name: edge-tcp
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: tcp
+      port: 9000
+      protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  namespace: prod
+  name: edge-pass
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: passthrough
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Passthrough
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: unsupported
+spec:
+  hostnames:
+    - app.example.com
+  parentRefs:
+    - name: edge-http
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /headers
+          headers:
+            - name: x-canary
+              value: "true"
+        - path:
+            type: Exact
+            value: /query
+          queryParams:
+            - name: session
+              value: sticky
+        - path:
+            type: Exact
+            value: /post
+          method: POST
+        - path:
+            type: Unknown
+            value: /unknown
+        - path:
+            type: RegularExpression
+            value: /x[abc
+        - path:
+            type: Exact
+            value: /ok
+      backendRefs:
+        - name: app
+          port: 8080
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /modified
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-forwarded-host
+                value: app.example.com
+      backendRefs:
+        - name: app
+          port: 8080
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /backend-filter
+      backendRefs:
+        - name: app
+          port: 8080
+          filters:
+            - type: RequestHeaderModifier
+              requestHeaderModifier:
+                add:
+                  - name: x-trace
+                    value: varco
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /no-traffic
+      backendRefs:
+        - name: app
+          port: 8080
+          weight: 0
+        - name: app-canary
+          port: 8080
+          weight: 0
+    - matches:
+        - path:
+            type: Exact
+            value: bad
+      backendRefs:
+        - name: app
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: hostless
+spec:
+  parentRefs:
+    - name: edge-http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /hostless
+      backendRefs:
+        - name: app
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: tcp-route
+spec:
+  hostnames:
+    - tcp.example.com
+  parentRefs:
+    - name: edge-tcp
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /tcp
+      backendRefs:
+        - name: app
+          port: 9000
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: passthrough-route
+spec:
+  hostnames:
+    - pass.example.com
+  parentRefs:
+    - name: edge-pass
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /pass
+      backendRefs:
+        - name: app
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: orphan
+spec:
+  hostnames:
+    - orphan.example.com
+  parentRefs:
+    - name: absent
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /orphan
+      backendRefs:
+        - name: app
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: no-rules
+spec:
+  hostnames:
+    - norules.example.com
+  parentRefs:
+    - name: edge-http
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  namespace: prod
+  name: cross-namespace
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: other
+  to:
+    - group: ""
+      kind: Service

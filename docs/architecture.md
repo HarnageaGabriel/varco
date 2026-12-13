@@ -18,7 +18,7 @@ that implements it.
 | `cmd/` wires | [`cmd/varco/main.go`](../cmd/varco/main.go) | The whole file is 12 lines: `main()` calls `cli.Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)` and exits with its return code. It imports only `os` and `internal/cli`. |
 | `internal/cli` adapts | [`internal/cli`](../internal/cli) | `cli.Run` dispatches `help`/`version`/`diff`/`plan`/`run` to `runDiff`, `runVersion`, `runPlan`, `runRun`. It owns the `flag` sets, the input validation, the file reads and the exit codes. It holds no comparison logic. |
 | `internal/engine` orchestrates | [`internal/engine`](../internal/engine) | `engine.Diff` and `engine.Run` take a `clock.Clock` and a `ProbeFunc` and drive the pure packages: `compare.Results`, `policy.Evaluate`, `explain.Explain`, `model.Verdict`. It never formats output and never reads a flag. |
-| Pure packages perform no I/O | `plan`, `compare`, `diag`, `report` (and `model`, `policy`, `explain`, `ingress`, `redact`, `endpoint`, `result`, `version`) | Each of those packages takes its inputs as arguments and returns values. `report` writes to an injected `io.Writer`; `ingress` parses an injected `io.Reader`; neither opens a file, a socket or a process. |
+| Pure packages perform no I/O | `plan`, `compare`, `diag`, `report` (and `model`, `policy`, `explain`, `ingress`, `gateway`, `redact`, `endpoint`, `result`, `version`) | Each of those packages takes its inputs as arguments and returns values. `report` writes to an injected `io.Writer`; `ingress` parses an injected `io.Reader`; neither opens a file, a socket or a process. |
 | The prober and the cluster reader are the only I/O edges | [`internal/probe`](../internal/probe), [`internal/kube`](../internal/kube) | `probe.Do` dials the endpoint (`net.Dialer.DialContext`), writes the request and reads the response. `kube.DefaultRunner.Run` executes `kubectl get` and nothing else. Below the CLI, these are the only two packages that touch the network, a cluster or a process. The CLI itself reads files and writes stdout/stderr: that is its job as the adapter. |
 
 Two rules hold across all packages and are worth knowing before you touch
@@ -45,8 +45,9 @@ or a file. "Imported by" lists the packages in this repository that import it
 | `cmd/varco` | process | The binary. Wires `cli.Run` and turns its return value into the process exit code. | `main` | – |
 | `internal/cli` | files, stdout, stderr | Adapts arguments to operations: flag sets, input validation, file reads, exit codes. | `Run(args, stdin, stdout, stderr) int` | `cmd/varco` |
 | `internal/engine` | none (orchestrates) | Runs a comparison or a plan execution: ordering, rate limiting, concurrency, budget, coverage. | `Diff`, `Run`, `DryRun`, `FilterCases`, `DiffConfig`, `RunConfig`, `Endpoints`, `ProbeFunc`, `ValidateRate`, `ValidateConcurrency`, `ValidateRepeat` | `internal/cli` |
-| `internal/plan` | none | Derives deterministic probe cases and findings from Ingress resources. | `Build`, `Options`, `Plan`, `Case`, `Finding`, `Warning`, `Source`, `Header`, `ConfigMapWarnings`, the `Family*` / `Scheme*` / `Method*` / `Profile*` constants | `internal/cli`, `internal/engine`, `internal/model`, `internal/report` |
-| `internal/ingress` | none | Parses Kubernetes Ingress manifests into a small model. | `Parse(r io.Reader)`, `Ingress`, `Rule`, `Path`, `TLS`, `APIVersion`, `MaxInputBytes` | `internal/cli`, `internal/plan` |
+| `internal/plan` | none | Derives deterministic probe cases and findings from Ingress and Gateway API resources. | `Build`, `Options`, `Plan`, `Case`, `Finding`, `Warning`, `Source`, `Header`, `ConfigMapWarnings`, the `Family*` / `Scheme*` / `Method*` / `Profile*` constants | `internal/cli`, `internal/engine`, `internal/model`, `internal/report` |
+| `internal/ingress` | none | Parses Kubernetes Ingress manifests into a small model. | `Parse(r io.Reader)`, `Ingress`, `Rule`, `Path`, `TLS`, `APIVersion`, `MaxInputBytes`, `ValidateDocument` | `internal/cli`, `internal/gateway`, `internal/plan` |
+| `internal/gateway` | none | Parses Kubernetes Gateway API manifests into a small model. | `Parse(r io.Reader)`, `Resource`, `Skipped`, `HTTPRoute`, `Gateway`, `APIVersion`, `MaxInputBytes` | `internal/plan` |
 | `internal/model` | none | The value types shared by execution, policy and reporting; the per-case outcome and the aggregate verdict. | `ProbeCase`, `Evaluation`, `Difference`, `Explanation`, `Coverage`, `RunReport`, `Outcome` + `OutcomeEquivalent`/`OutcomeDifferent`/`OutcomeInconclusive`, `Verdict`, `Summarize`, `FromPlanCase(s)` | `internal/cli`, `internal/engine`, `internal/explain`, `internal/policy`, `internal/report` |
 | `internal/compare` | none | Compares two captured responses field by field. Reports every difference; decides nothing. | `Results`, `Difference`, `BodyPolicy` + `BodyPolicy2xx`/`BodyPolicyHash`/`BodyPolicyNone`, `ParseBodyPolicy` | `internal/cli`, `internal/engine`, `internal/policy`, `internal/report` |
 | `internal/policy` | none | The separate policy layer: decides which observed differences an exception or an unstable field accepts. | `Evaluate`, `File`, `Exception`, `Match`, `Expiry`, `Load`, `ExpiredIDs`, `IgnoredFields`, `RenderSuggestions`, `SchemaVersion`, `UnstableExceptionID` | `internal/cli`, `internal/engine` |
@@ -54,7 +55,7 @@ or a file. "Imported by" lists the packages in this repository that import it
 | `internal/report` | none (writes to an injected writer) | Renders the table and the versioned JSON output. The only place that redacts and serializes. | `Table`, `JSON`, `RunTable`, `RunJSON`, `PlanTable`, `PlanJSON`, `Options`, `JSONDocument`, `PlanDocument` | `internal/cli` |
 | `internal/probe` | **network** | Sends one constrained HTTP/1.1 request to a numeric endpoint and captures the answer. | `Do(ctx, Request)`, `Request`, `ValidHost`, `ValidPath`, `ValidSNI`, `ValidHeaderName`, `ValidHeaderValue`, `CredentialHeader`, `ForbiddenHeader` | `internal/cli`, `internal/engine` |
 | `internal/kube` | **cluster** | Reads Kubernetes resources through the user's `kubectl`, read-only. | `Runner`, `DefaultRunner`, `FetchIngresses`, `FetchConfigMap`, `CommandError`, `NotFound` | `internal/cli` |
-| `internal/diag` | none | The stable diagnostic registry (`VAR-*` codes) and the collector. | `Code` + the `Code*` constants, `Entry`, `Diagnostic`, `Error`, `New`, `Lookup`, `List`, `Collector`, `Severity` | `internal/cli`, `internal/compare`, `internal/engine`, `internal/ingress`, `internal/model`, `internal/plan`, `internal/policy`, `internal/probe`, `tools/docsgen` |
+| `internal/diag` | none | The stable diagnostic registry (`VAR-*` codes) and the collector. | `Code` + the `Code*` constants, `Entry`, `Diagnostic`, `Error`, `New`, `Lookup`, `List`, `Collector`, `Severity` | `internal/cli`, `internal/compare`, `internal/engine`, `internal/gateway`, `internal/ingress`, `internal/model`, `internal/plan`, `internal/policy`, `internal/probe`, `tools/docsgen` |
 | `internal/redact` | none | Removes sensitive values from data before serialization. | `URL`, `Text` | `internal/cli`, `internal/kube`, `internal/plan`, `internal/report` |
 | `internal/result` | none | The captured response shape shared by the prober and the comparator. | `Result`, `Header`, `Certificate` | `internal/cli`, `internal/compare`, `internal/engine`, `internal/model`, `internal/probe` |
 | `internal/endpoint` | none | Parses numeric endpoints. Never resolves a name. | `Parse`, `Endpoint` | `internal/cli`, `internal/engine`, `internal/probe` |
@@ -82,6 +83,7 @@ graph TD
     explain["internal/explain"]
     report["internal/report"]
     ingress["internal/ingress"]
+    gateway["internal/gateway"]
     redact["internal/redact"]
     diag["internal/diag"]
     result["internal/result"]
@@ -129,6 +131,7 @@ graph TD
   model --> plan
   model --> result
   plan --> diag
+  plan --> gateway
   plan --> ingress
   plan --> redact
   policy --> compare
@@ -144,14 +147,17 @@ graph TD
   compare --> diag
   compare --> result
   explain --> model
+  gateway --> diag
+  gateway --> ingress
   ingress --> diag
   kube --> redact
   docsgen --> diag
 ```
 
 Read the diagram as a flow from the top left. The CLI is the hub: it imports
-fifteen of the eighteen internal packages, and the three it does not are
-`internal/explain` (used only by the engine), `internal/e2e` and
+fifteen of the nineteen internal packages, and the four it does not are
+`internal/explain` (used only by the engine), `internal/gateway` (Gateway API
+plan input; the CLI dispatch is a separate change), `internal/e2e` and
 `internal/schematest` (test-only). The packages with no internal import at
 all are the leaves `internal/diag`, `internal/result`, `internal/endpoint`,
 `internal/redact`, `internal/clock` and `internal/version`.

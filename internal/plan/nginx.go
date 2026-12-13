@@ -27,10 +27,6 @@ const (
 	annotationTemporalRedirectCode  = annotationPrefix + "temporal-redirect-code"
 )
 
-// regexMeta are the characters that make ingress-nginx match a path as a
-// regular expression. A dot is deliberately absent: /v1.0 is a common literal.
-const regexMeta = "^$()[]{}*+?|\\"
-
 // corsOrigin is the Origin header of every CORS case. The .invalid TLD is
 // reserved, so a probe can never match a real origin.
 const corsOrigin = "https://varco.invalid"
@@ -347,29 +343,6 @@ func redirectAnnotation(resource ingress.Ingress) string {
 		}
 	}
 	return ""
-}
-
-func containsRegexMeta(path string) bool {
-	return strings.ContainsAny(path, regexMeta)
-}
-
-func regexSample(pattern string) (string, bool) {
-	candidate := strings.TrimPrefix(pattern, "^")
-	if !strings.HasPrefix(candidate, "/") {
-		return "", false
-	}
-	for _, suffix := range []string{"(/|$)(.*)", "(/|$)", "(/.*)", "/(.*)", "/.*", "(.*)"} {
-		if literal, ok := strings.CutSuffix(candidate, suffix); ok {
-			if literal == "" || containsRegexMeta(literal) {
-				return "", false
-			}
-			return strings.TrimSuffix(literal, "/") + "/" + probeSegment, true
-		}
-	}
-	if containsRegexMeta(candidate) {
-		return "", false
-	}
-	return candidate, true
 }
 
 func flipCase(path string) (string, bool) {
