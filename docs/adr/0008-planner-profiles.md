@@ -41,8 +41,8 @@ any HTTP proxy:
 - `http-redirect` only when `spec.tls` covers the host;
 - the synthetic `default-backend` and `unmatched-route` cases.
 
-It does not emit `case-flip`, `rewrite`, `app-root`, `cors-preflight`, or
-`redirect-annotation`. It does not interpret
+It does not emit `case-flip`, `rewrite`, `app-root`, `cors-preflight`,
+`cors-actual`, or `redirect-annotation`. It does not interpret
 `nginx.ingress.kubernetes.io/*` values and emits no annotation,
 regex-scope, or annotation-boolean findings from them. Each included Ingress
 with annotations receives one `VAR-PLAN-0009` warning stating how many
