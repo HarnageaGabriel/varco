@@ -446,3 +446,14 @@ func gatewayBoundManifest() string {
 	}
 	return manifest.String()
 }
+
+// Source: docs/usage.md; a route kind varco does not plan is reported even
+// next to Ingress-only input, so its traffic is not silently left untested.
+func TestPlanReportsUnplannedRouteKindBesideIngress(t *testing.T) {
+	stdin := "apiVersion: gateway.networking.k8s.io/v1\nkind: GRPCRoute\nmetadata:\n  name: api\n"
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"plan", "-f", "-", "--format", "json"}, strings.NewReader(stdin), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "VAR-PLAN-0012") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}

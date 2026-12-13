@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -273,8 +274,11 @@ func parseInputs(paths []string, stdin io.Reader, stderr io.Writer) ([]ingress.I
 	}
 	if len(gatewayResources) == 0 {
 		// Without Gateway API input the skipped kinds stay silent, so an
-		// Ingress-only plan keeps its exact output (issue #128).
-		gatewaySkipped = nil
+		// Ingress-only plan keeps its exact output (issue #128). Other route
+		// kinds are still reported: their traffic would go untested.
+		gatewaySkipped = slices.DeleteFunc(gatewaySkipped, func(skipped gateway.Skipped) bool {
+			return !isRouteKind(skipped.Kind)
+		})
 	}
 	return resources, gatewayResources, gatewaySkipped, 0
 }
@@ -337,4 +341,13 @@ func manifestFile(name string) bool {
 	default:
 		return false
 	}
+}
+
+// isRouteKind reports a Gateway API route kind varco does not plan.
+func isRouteKind(kind string) bool {
+	switch kind {
+	case "GRPCRoute", "TCPRoute", "TLSRoute", "UDPRoute":
+		return true
+	}
+	return false
 }
