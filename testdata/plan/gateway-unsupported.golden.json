@@ -1,0 +1,524 @@
+{
+  "schema_version": 1,
+  "profile": "nginx",
+  "cases": [
+    {
+      "id": "00b8ac8699c6",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "//ok",
+      "family": "double-slash",
+      "source": {
+        "ingress": "HTTPRoute prod/unsupported",
+        "rule": 0,
+        "path": 5
+      },
+      "note": "repeated slashes are normalized or answered with 301 (blog behavior 5)"
+    },
+    {
+      "id": "29894a3e3a2c",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/ok",
+      "family": "base",
+      "source": {
+        "ingress": "HTTPRoute prod/unsupported",
+        "rule": 0,
+        "path": 5
+      }
+    },
+    {
+      "id": "5361262bede7",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/ok",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "app.example.com."
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the trailing dot is the fully-qualified form of the host; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "5ead60aba399",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/ok",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "app.example.com:80"
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "a53faf16e3ee",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/ok",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "APP.EXAMPLE.COM"
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the host is case-insensitive (RFC 3986 section 3.2.2); SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "473e34582ad9",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/ok",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
+    },
+    {
+      "id": "098294712c86",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "HEAD",
+      "path": "/ok",
+      "family": "head",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "HEAD on the smallest planned path of the host; the comparison shows only whether old and new handle HEAD equivalently (RFC 9110 section 9.3.2)"
+    },
+    {
+      "id": "2b4847069595",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/ok/",
+      "family": "trailing-slash",
+      "source": {
+        "ingress": "HTTPRoute prod/unsupported",
+        "rule": 0,
+        "path": 5
+      },
+      "note": "declared without a trailing slash; probes the same path with an extra slash"
+    },
+    {
+      "id": "feab6f58678d",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco-unmatched-route",
+      "family": "unmatched-route",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend"
+    },
+    {
+      "id": "b2ce5d0fedcc",
+      "host": "app.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco/../ok",
+      "family": "dot-segments",
+      "source": {
+        "ingress": "HTTPRoute prod/unsupported",
+        "rule": 0,
+        "path": 5
+      },
+      "note": "dot segments are resolved before matching (blog behavior 5)"
+    },
+    {
+      "id": "032448fc7ec1",
+      "host": "norules.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco-unmatched-route",
+      "family": "unmatched-route",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend"
+    },
+    {
+      "id": "fcff441eb736",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "//orphan",
+      "family": "double-slash",
+      "source": {
+        "ingress": "HTTPRoute prod/orphan",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "repeated slashes are normalized or answered with 301 (blog behavior 5)"
+    },
+    {
+      "id": "6b6aee3484a2",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/orphan",
+      "family": "base",
+      "source": {
+        "ingress": "HTTPRoute prod/orphan",
+        "rule": 0,
+        "path": 0
+      }
+    },
+    {
+      "id": "0a12d87e65d8",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/orphan",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "orphan.example.com:80"
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "8f117d07325c",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/orphan",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "ORPHAN.EXAMPLE.COM"
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the host is case-insensitive (RFC 3986 section 3.2.2); SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "a82508845ca9",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/orphan",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "orphan.example.com."
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the trailing dot is the fully-qualified form of the host; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "37ddf3a533e6",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/orphan",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
+    },
+    {
+      "id": "06c5695765ac",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "HEAD",
+      "path": "/orphan",
+      "family": "head",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "HEAD on the smallest planned path of the host; the comparison shows only whether old and new handle HEAD equivalently (RFC 9110 section 9.3.2)"
+    },
+    {
+      "id": "ca982d5e106d",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/orphan/",
+      "family": "trailing-slash",
+      "source": {
+        "ingress": "HTTPRoute prod/orphan",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "declared without a trailing slash; probes the same path with an extra slash"
+    },
+    {
+      "id": "2d3e7071c7f4",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/orphan/varco-probe",
+      "family": "subpath",
+      "source": {
+        "ingress": "HTTPRoute prod/orphan",
+        "rule": 0,
+        "path": 0
+      }
+    },
+    {
+      "id": "f6bbc3cd2b58",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/orphanvarco",
+      "family": "prefix-boundary",
+      "source": {
+        "ingress": "HTTPRoute prod/orphan",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "PathPrefix matches by path element, so /api must not match /apivarco (Kubernetes Gateway API semantics)"
+    },
+    {
+      "id": "d12eaaaf73c0",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco-unmatched-route",
+      "family": "unmatched-route",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend"
+    },
+    {
+      "id": "575d066954ad",
+      "host": "orphan.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco/../orphan",
+      "family": "dot-segments",
+      "source": {
+        "ingress": "HTTPRoute prod/orphan",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "dot segments are resolved before matching (blog behavior 5)"
+    },
+    {
+      "id": "97693a99585f",
+      "host": "varco-unknown.invalid",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/",
+      "family": "default-backend",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "an unknown host exercises the default backend and, over HTTPS, the default certificate"
+    }
+  ],
+  "unsupported": [
+    {
+      "code": "VAR-PLAN-0002",
+      "ingress": "HTTPRoute prod/unsupported",
+      "path": "/x[abc",
+      "message": "cannot derive a sample request path from regex \"/x[abc\"; varco never guesses a matching path"
+    },
+    {
+      "code": "VAR-PLAN-0003",
+      "ingress": "HTTPRoute prod/unsupported",
+      "path": "bad",
+      "message": "path \"bad\" does not start with / and is not a valid request target"
+    },
+    {
+      "code": "VAR-PLAN-0005",
+      "ingress": "HTTPRoute prod/hostless",
+      "message": "HTTPRoute declares no hostnames, no listener hostname applies and no --default-host was given; no case can be planned for it"
+    },
+    {
+      "code": "VAR-PLAN-0008",
+      "ingress": "HTTPRoute prod/no-rules",
+      "message": "HTTPRoute has no plannable HTTP path"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/passthrough-route",
+      "message": "listener \"passthrough\" is HTTPS with TLS mode \"Passthrough\"; varco plans only TLS mode Terminate"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/tcp-route",
+      "message": "listener \"tcp\" uses protocol \"TCP\"; varco plans only HTTP and HTTPS listeners"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/unsupported",
+      "message": "backendRef \"app\" of rule 2 carries filter \"RequestHeaderModifier\" which is not supported in v1; no case is planned for the rule"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/unsupported",
+      "message": "every backendRef of rule 3 has weight 0, so the rule forwards no traffic; no case is planned for it"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/unsupported",
+      "message": "filter \"RequestHeaderModifier\" of rule 1 is not supported in v1; no case is planned for the rule"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/unsupported",
+      "path": "/headers",
+      "message": "rule 0 match 0: header matches are not supported in v1: credential-bearing and reachability is unknown"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/unsupported",
+      "path": "/post",
+      "message": "rule 0 match 2: method \"POST\" is not supported in v1; only absent or GET methods are planned"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/unsupported",
+      "path": "/query",
+      "message": "rule 0 match 1: query parameter matches are not supported in v1: credential-bearing and reachability is unknown"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/unsupported",
+      "path": "/unknown",
+      "message": "rule 0 match 3: path match type \"Unknown\" is not supported"
+    }
+  ],
+  "warnings": [
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "HTTPRoute prod/orphan",
+      "message": "no parentRef matches a Gateway listener in the input; the route is planned as plain HTTP without a redirect"
+    },
+    {
+      "code": "VAR-PLAN-0012",
+      "ingress": "prod/cross-namespace",
+      "message": "kind \"ReferenceGrant\" is not an HTTPRoute, Gateway or List; varco skips the document"
+    }
+  ]
+}

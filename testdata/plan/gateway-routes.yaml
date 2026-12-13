@@ -1,0 +1,116 @@
+# Source: Gateway API v1 specification
+# (https://gateway-api.sigs.k8s.io/reference/spec/) and ADR 0015
+# (docs/adr/0015-gateway-api-plan-input.md).
+# VERIFY: expectations written from the spec, not captured from real
+# ingress2gateway output (ingress2gateway is not available offline).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  namespace: prod
+  name: edge
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+    - name: https
+      hostname: shop.example.com
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: shop-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: checkout
+spec:
+  hostnames:
+    - shop.example.com
+  parentRefs:
+    - name: edge
+      sectionName: https
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /checkout
+      backendRefs:
+        - name: checkout
+          port: 8080
+    - matches:
+        - path:
+            type: Exact
+            value: /legacy
+      backendRefs:
+        - name: checkout
+          port: 8080
+    - matches:
+        - path:
+            type: RegularExpression
+            value: /old(/|$)(.*)
+      backendRefs:
+        - name: checkout
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: catalog
+spec:
+  parentRefs:
+    - name: edge
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /catalog
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              value: /v2
+      backendRefs:
+        - name: catalog
+          port: 8080
+    - matches:
+        - path:
+            type: Exact
+            value: /promo
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            statusCode: 301
+            path:
+              type: ReplaceFullPath
+              value: /catalog
+      backendRefs:
+        - name: catalog
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: wild
+spec:
+  hostnames:
+    - "*.wild.example.com"
+  parentRefs:
+    - name: edge
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /wild
+      backendRefs:
+        - name: wild
+          port: 8080

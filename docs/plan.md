@@ -47,6 +47,12 @@ such a plan is `INCONCLUSIVE` (exit 3), never `EQUIVALENT`
 - `extensions/v1beta1` and `networking.k8s.io/v1beta1` are rejected with
   `VAR-PLAN-0003`: their semantics and fields differ, so planning them with v1
   rules would be a guess.
+- Gateway API: `apiVersion: gateway.networking.k8s.io/v1`, `kind: HTTPRoute`
+  and `kind: Gateway`, plus `kind: List` and multi-document streams
+  ([ADR 0015](adr/0015-gateway-api-plan-input.md)). Another Gateway API version
+  (for example `v1beta1`) is rejected with `VAR-PLAN-0003`; a document of
+  another kind is skipped and reported with a `VAR-PLAN-0012` warning. Ingress
+  documents in the same stream are planned by the Ingress rules above.
 - JSON is accepted wherever YAML is (JSON is a YAML subset).
 
 ## Output
@@ -173,6 +179,46 @@ host `*.example.com` is planned as `varco-probe.example.com` with a
 `VAR-PLAN-0004` warning. A rule without a host is planned on `--default-host`, or
 reported as `VAR-PLAN-0005`.
 
+## Gateway API input
+
+Gateway API resources feed the same generic case core as Ingress paths,
+regardless of `--profile` ([ADR 0015](adr/0015-gateway-api-plan-input.md)).
+varco verifies equivalence against what the original Ingresses describe; it
+never validates the conversion itself. The plan core accepts the parsed
+resources through `plan.Options.GatewayResources`; wiring them into the
+`varco plan` and `varco run -f` input flags is a separate change.
+
+Nothing is guessed per field:
+
+| Gateway API field | Planned behavior |
+|---|---|
+| `hostnames` | planned like rule hosts: a wildcard becomes `varco-probe` with `VAR-PLAN-0004`; an empty list uses the parent `Gateway` listener hostname, else `--default-host`, else `VAR-PLAN-0005` |
+| `PathPrefix` | `base`, `subpath`, `prefix-boundary`, `trailing-slash`, `dot-segments`, `double-slash`, with Kubernetes element-wise prefix semantics |
+| `Exact` | `base`, `trailing-slash`, `dot-segments`, `double-slash`; no subpath, no prefix-boundary and no case flip (matching is case-sensitive) |
+| `RegularExpression` | the shared regex sampler; when no literal path can be derived, `VAR-PLAN-0002`; no case flip |
+| `method` | absent or `GET` plans; any other method is a `VAR-PLAN-0012` finding |
+| header and query matches | `VAR-PLAN-0012` finding: credential-bearing and reachability is unknown |
+| `RequestRedirect` | base `GET` plus a note; comparing status and `Location` is the probe |
+| `URLRewrite` | base plus `subpath` plus a note; the rewritten path is never computed |
+| other rule or backend filters | `VAR-PLAN-0012` finding; the whole rule is skipped, never silently planned |
+| `backendRefs` weight | an explicit `0` on every backend means no traffic: `VAR-PLAN-0012` finding; an absent weight is the default and plans |
+| non-HTTP(S) listeners, HTTPS without TLS `Terminate` | `VAR-PLAN-0012` finding |
+| `Gateway` listeners | HTTP and HTTPS with TLS `Terminate` set scheme and SNI; the plain-HTTP redirect case comes only through `parentRefs` |
+
+A rule without matches is planned as `PathPrefix /`. Cases carry the source
+`HTTPRoute namespace/name` with the rule and match indexes. When no
+`parentRef` matches a Gateway of the input, the route is planned as plain HTTP
+without a redirect and a `VAR-PLAN-0012` warning says so. The plan-wide
+families (`default-backend`, `unmatched-route`, `head`, `host-variant`,
+`websocket-handshake`) cover Gateway API hosts too.
+
+Cross-source dedup: an HTTPRoute-derived case whose request shape (host, SNI,
+scheme, method, path, headers, family) equals an Ingress-derived case is
+dropped in favor of the Ingress case, which stays the single reference; a note
+the dropped case carried is lost by design. Cases from two Ingresses or two
+HTTPRoutes are never merged. With no Gateway API input the plan is
+byte-identical to an Ingress-only plan.
+
 ## Findings
 
 Findings are the `unsupported` array: work varco could not plan.
@@ -181,9 +227,10 @@ Findings are the `unsupported` array: work varco could not plan.
 |---|---|
 | `VAR-PLAN-0001` | an annotation varco cannot test black-box, or one unknown to varco (including `cors-allow-headers` without `enable-cors: true`) |
 | `VAR-PLAN-0002` | a regex path whose sample cannot be derived without guessing |
-| `VAR-PLAN-0003` | a manifest that cannot be parsed, is larger than the 8 MiB input cap, uses an unsupported Ingress API version, has an annotation that is not a scalar, or yields a case with a control byte |
+| `VAR-PLAN-0003` | a manifest that cannot be parsed, is larger than the 8 MiB input cap, uses an unsupported Ingress or Gateway API version, has an annotation that is not a scalar, or yields a case with a control byte |
 | `VAR-PLAN-0005` | a rule without a host and no `--default-host` |
 | `VAR-PLAN-0008` | an Ingress or rule with no plannable HTTP path, or one that serves only `spec.defaultBackend` |
+| `VAR-PLAN-0012` | an unsupported Gateway API construct: a method other than GET, header or query matches, an unsupported rule or backend filter, a zero-traffic rule, a non-HTTP(S) listener, or a non-Gateway parent |
 
 ## Warnings
 
@@ -196,6 +243,7 @@ Warnings are the `warnings` array: conditions that qualify the cases.
 | `VAR-PLAN-0007` | an annotation value is not a boolean, so varco treats it as unset |
 | `VAR-PLAN-0009` | annotations ignored by the generic profile, with the count for one Ingress |
 | `VAR-PLAN-0011` | an Ingress left out of the plan because its class does not match `--ingress-class`, with the class it declares and the class that was requested |
+| `VAR-PLAN-0012` | a Gateway API document of a kind varco does not plan (skipped, kind reported), or an HTTPRoute whose parentRefs match no Gateway of the input (planned as plain HTTP) |
 
 With `--from-cluster`, the `nginx` profile also emits `VAR-PLAN-0010` for a
 fixed set of ingress-nginx controller ConfigMap keys. The table includes the
@@ -235,7 +283,8 @@ never planned and never guessed.
 - Same input, same output: cases are sorted by a stable key, findings and
   warnings are sorted and de-duplicated, and no map iteration reaches the output.
 - The output does not depend on the order of the input resources: the same
-  resources in any order produce the same plan, byte for byte. The two parts
+  resources in any order produce the same plan, byte for byte. This holds for
+  mixed Ingress and Gateway API input too, in both slice orders. The two parts
   that span several resources are chosen by a stable rule: the `head`,
   `host-variant` and `websocket-handshake` cases use the smallest planned path
   of their host, and the
@@ -256,3 +305,7 @@ never planned and never guessed.
   still computed over the included resources only, so an excluded `use-regex`
   Ingress changes the host scope silently.
 - Not-testable annotation classification is name-based and is not reclassified per annotation.
+- Gateway API input is planned by the generic case core only: annotation-driven
+  behavior stays described by the Ingress side, and header/query matches,
+  non-GET methods and most filters are reported, not planned
+  ([ADR 0015](adr/0015-gateway-api-plan-input.md)).

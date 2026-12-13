@@ -1,0 +1,63 @@
+# Source: Gateway API v1 specification
+# (https://gateway-api.sigs.k8s.io/reference/spec/) and ADR 0015
+# (docs/adr/0015-gateway-api-plan-input.md): the Ingress stays the reference,
+# an equivalent HTTPRoute case is dropped in its favor.
+# VERIFY: expectations written from the spec, not captured from real
+# ingress2gateway output (ingress2gateway is not available offline).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  namespace: prod
+  name: checkout
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /checkout
+            pathType: Prefix
+            backend:
+              service:
+                name: checkout
+                port:
+                  number: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  namespace: prod
+  name: edge
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: prod
+  name: checkout-converted
+spec:
+  hostnames:
+    - shop.example.com
+  parentRefs:
+    - name: edge
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /checkout
+      backendRefs:
+        - name: checkout
+          port: 8080
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /new-path
+      backendRefs:
+        - name: checkout
+          port: 8080

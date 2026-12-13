@@ -158,7 +158,7 @@
       }
     },
     "source": {
-      "description": "Where a case came from: the Ingress identity, the rule and path indexes, and the annotation that triggered it.",
+      "description": "Where a case came from: the resource identity (an Ingress, or an HTTPRoute for Gateway API input), the rule and path indexes, and the annotation that triggered it.",
       "type": "object",
       "additionalProperties": true,
       "required": [
@@ -168,15 +168,15 @@
       ],
       "properties": {
         "ingress": {
-          "description": "The Ingress identity.",
+          "description": "The source identity: an Ingress namespace/name, \"HTTPRoute namespace/name\" for a Gateway API route, or \"varco\" for a plan-wide case.",
           "type": "string"
         },
         "rule": {
-          "description": "The rule index inside the Ingress.",
+          "description": "The rule index inside the source resource.",
           "type": "integer"
         },
         "path": {
-          "description": "The path index inside the rule.",
+          "description": "The path index inside the rule (the match index for an HTTPRoute).",
           "type": "integer"
         },
         "annotation": {

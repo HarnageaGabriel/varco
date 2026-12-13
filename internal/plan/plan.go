@@ -1,4 +1,5 @@
-// Package plan derives deterministic probe cases from Ingress resources.
+// Package plan derives deterministic probe cases from Ingress and Gateway API
+// resources.
 //
 // The package is pure: it performs no I/O, reads no clock, and keeps no
 // package-level state. The same resources in the same order always produce the
@@ -15,8 +16,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sort"
+	"strings"
 
 	"github.com/HarnageaGabriel/varco/internal/diag"
+	"github.com/HarnageaGabriel/varco/internal/gateway"
 	"github.com/HarnageaGabriel/varco/internal/ingress"
 )
 
@@ -27,8 +30,9 @@ type Header struct {
 	Values []string `json:"values"`
 }
 
-// Source records where a case came from: the Ingress identity, the rule and
-// path indexes inside it, and the annotation that triggered it, if any.
+// Source records where a case came from: the resource identity (an Ingress
+// namespace/name, or "HTTPRoute namespace/name" for a Gateway API route), the
+// rule and path indexes inside it, and the annotation that triggered it, if any.
 type Source struct {
 	Ingress    string `json:"ingress"`
 	Rule       int    `json:"rule"`
@@ -86,6 +90,12 @@ type Options struct {
 	ControllerConfig map[string]string
 	// Profile selects the planner behavior: nginx (default) or generic.
 	Profile string
+	// GatewayResources are the parsed Gateway API resources. Their routes are
+	// planned through the generic case core regardless of Profile (ADR 0015).
+	GatewayResources []gateway.Resource
+	// GatewaySkipped are the documents the Gateway API parser skipped; each
+	// one becomes a VAR-PLAN-0012 warning.
+	GatewaySkipped []gateway.Skipped
 }
 
 // Build derives cases and findings from parsed Ingress resources. The output
@@ -94,7 +104,66 @@ type Options struct {
 func Build(resources []ingress.Ingress, options Options) Plan {
 	builder := newBuilder(options)
 	builder.run(resources)
-	return builder.plan.finalize()
+	builder.addGatewayCases()
+	builder.addSyntheticCases()
+	result := builder.plan
+	result.Cases = dropGatewayDuplicates(result.Cases)
+	return result.finalize()
+}
+
+// httpRouteSourcePrefix marks a case derived from an HTTPRoute: its Source
+// identity is "HTTPRoute namespace/name" (ADR 0015).
+const httpRouteSourcePrefix = "HTTPRoute "
+
+// dropGatewayDuplicates removes an HTTPRoute-derived case when an
+// Ingress-derived case has the same request shape: host, SNI, scheme, method,
+// path, headers and family. The Ingress stays the single reference for an
+// equivalent request; a note the dropped case carried is lost by design.
+// Cases from two Ingresses or two HTTPRoutes are never merged, and synthetic
+// cases take part on neither side (ADR 0015).
+func dropGatewayDuplicates(cases []Case) []Case {
+	shapes := make(map[string]bool)
+	for _, item := range cases {
+		if strings.HasPrefix(item.Source.Ingress, httpRouteSourcePrefix) || item.Source.Ingress == syntheticIngress {
+			continue
+		}
+		shapes[requestShape(item)] = true
+	}
+	if len(shapes) == 0 {
+		return cases
+	}
+	kept := make([]Case, 0, len(cases))
+	for _, item := range cases {
+		if strings.HasPrefix(item.Source.Ingress, httpRouteSourcePrefix) && shapes[requestShape(item)] {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	return kept
+}
+
+// requestShape is the canonical request of a case without its source and note:
+// two cases with the same shape probe the same request.
+func requestShape(item Case) string {
+	canonical := struct {
+		Host    string   `json:"host"`
+		SNI     string   `json:"sni"`
+		Scheme  string   `json:"scheme"`
+		Method  string   `json:"method"`
+		Path    string   `json:"path"`
+		Headers []Header `json:"headers"`
+		Family  string   `json:"family"`
+	}{
+		Host:    item.Host,
+		SNI:     item.SNI,
+		Scheme:  item.Scheme,
+		Method:  item.Method,
+		Path:    item.Path,
+		Headers: sortedHeaders(item.Headers),
+		Family:  item.Family,
+	}
+	encoded, _ := json.Marshal(canonical)
+	return string(encoded)
 }
 
 // finalize assigns case IDs, de-duplicates identical cases, and sorts every

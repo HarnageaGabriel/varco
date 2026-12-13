@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/HarnageaGabriel/varco/internal/gateway"
 	"github.com/HarnageaGabriel/varco/internal/ingress"
 	"github.com/HarnageaGabriel/varco/internal/plan"
 )
@@ -145,11 +146,16 @@ func TestClassFilterGoldenPlans(t *testing.T) {
 func assertGoldenPlan(t *testing.T, input string, options plan.Options, path string) {
 	t.Helper()
 	resources := parseFile(t, input)
-	first, err := renderPlanJSON(plan.Build(resources, options))
+	assertGoldenRender(t, input, path, func() plan.Plan { return plan.Build(resources, options) })
+}
+
+func assertGoldenRender(t *testing.T, input, path string, build func() plan.Plan) {
+	t.Helper()
+	first, err := renderPlanJSON(build())
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := renderPlanJSON(plan.Build(resources, options))
+	second, err := renderPlanJSON(build())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,6 +173,89 @@ func assertGoldenPlan(t *testing.T, input string, options plan.Options, path str
 	}
 	if !bytes.Equal(bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n")), first) {
 		t.Fatalf("golden mismatch for %s; run `go test ./internal/plan -update` and review:\n%s", input, first)
+	}
+}
+
+// gatewayGoldenInputs are the Gateway API fixtures under testdata/plan. Each
+// one has a <name>.golden.json plan next to it; the mixed fixture also carries
+// Ingress documents, so both parsers read the same file.
+//
+// Sources: the Gateway API v1 specification
+// (https://gateway-api.sigs.k8s.io/reference/spec/) and ADR 0015
+// (docs/adr/0015-gateway-api-plan-input.md).
+func gatewayGoldenInputs() []string {
+	return []string{
+		"gateway-routes.yaml",
+		"gateway-mixed.yaml",
+		"gateway-unsupported.yaml",
+	}
+}
+
+func parseGatewayFile(t *testing.T, input string) ([]gateway.Resource, []gateway.Skipped) {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("..", "..", "testdata", "plan", input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resources, skipped, err := gateway.Parse(bytes.NewReader(content))
+	if err != nil {
+		t.Fatalf("parse %s: %v", input, err)
+	}
+	return resources, skipped
+}
+
+// TestGatewayGoldenPlans locks the plans of the Gateway API fixtures: the
+// generic case core runs the routes regardless of the profile, the Ingress of
+// the mixed fixture stays the reference of an equivalent request, and the
+// unsupported constructs surface as findings and warnings.
+func TestGatewayGoldenPlans(t *testing.T) {
+	for _, input := range gatewayGoldenInputs() {
+		t.Run(input, func(t *testing.T) {
+			assertGatewayGoldenPlan(t, input, plan.Options{}, goldenPath(input))
+		})
+	}
+	t.Run("gateway-routes.yaml/generic", func(t *testing.T) {
+		assertGatewayGoldenPlan(t, "gateway-routes.yaml", plan.Options{Profile: plan.ProfileGeneric}, genericGoldenPath("gateway-routes.yaml"))
+	})
+}
+
+func assertGatewayGoldenPlan(t *testing.T, input string, options plan.Options, path string) {
+	t.Helper()
+	resources := parseFile(t, input)
+	gatewayResources, skipped := parseGatewayFile(t, input)
+	options.GatewayResources = gatewayResources
+	options.GatewaySkipped = skipped
+	assertGoldenRender(t, input, path, func() plan.Plan { return plan.Build(resources, options) })
+}
+
+// TestGatewayGoldenPlansAreNotEmpty guards against a gateway golden that
+// silently plans nothing.
+func TestGatewayGoldenPlansAreNotEmpty(t *testing.T) {
+	for _, input := range gatewayGoldenInputs() {
+		resources := parseFile(t, input)
+		gatewayResources, skipped := parseGatewayFile(t, input)
+		result := plan.Build(resources, plan.Options{GatewayResources: gatewayResources, GatewaySkipped: skipped})
+		if len(result.Cases) == 0 {
+			t.Fatalf("%s produced no cases", input)
+		}
+	}
+}
+
+// TestGatewayGoldenPlansCiteTheirSource keeps the source visible in each
+// gateway fixture: the Gateway API specification and the VERIFY marker of the
+// uncaptured ingress2gateway expectations.
+func TestGatewayGoldenPlansCiteTheirSource(t *testing.T) {
+	for _, input := range gatewayGoldenInputs() {
+		content, err := os.ReadFile(filepath.Join("..", "..", "testdata", "plan", input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(content, []byte("https://gateway-api.sigs.k8s.io/reference/spec/")) {
+			t.Fatalf("%s does not cite the Gateway API specification", input)
+		}
+		if !bytes.Contains(content, []byte("VERIFY:")) {
+			t.Fatalf("%s does not mark the uncaptured ingress2gateway expectations", input)
+		}
 	}
 }
 
