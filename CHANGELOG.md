@@ -15,11 +15,17 @@ Silent-failure release. varco now looks at the behaviors that usually break unno
 - Compare the peer certificate chain (`certificate.chain`); root certificates sent by a server are ignored.
 - Explain `redirect-annotation` and `app-root` differences in the run report.
 - Warn when the ingress-nginx ConfigMap sets proxy timeout or retry keys, which varco shows but cannot probe.
+- Add a composite GitHub Action (`uses: HarnageaGabriel/varco@v0.1.4`): verified download, plan, compare and gate.
 
 ### Changed
 
 - A timeout or TLS handshake failure on only one endpoint is reported as a difference (`VAR-CMP-0008`) instead of an inconclusive case; both endpoints are always probed.
 - The `Vary` and `Cache-Control` response headers are compared; a run that differs only there is now DIFFERENT.
+
+### Fixed
+
+- A run that observed no case is INCONCLUSIVE (exit code 3), no longer EQUIVALENT; `varco plan` warns when it produces no cases.
+- A `kind: List` manifest whose items come from a YAML merge key is refused instead of silently planning nothing from it.
 
 ## [0.1.3] - 2026-12-09
 
