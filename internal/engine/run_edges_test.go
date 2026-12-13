@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"math"
@@ -746,6 +747,113 @@ func TestRunProbeErrorMakesOneCaseInconclusiveAndTheRunContinues(t *testing.T) {
 	}
 	if report.Verdict != model.OutcomeInconclusive {
 		t.Fatalf("verdict = %s", report.Verdict)
+	}
+}
+
+// Source: docs/adr/0013-one-sided-probe-failure.md; both sides are always
+// attempted, and a timeout or TLS handshake failure on exactly one side is a
+// DIFFERENT case with VAR-CMP-0008.
+func TestRunOneSidedProbeFailureIsDifferent(t *testing.T) {
+	timeoutErr := fmt.Errorf("probe: %w", context.DeadlineExceeded)
+	handshakeErr := fmt.Errorf("probe: %w", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"})
+	tests := []struct {
+		name      string
+		oldErr    error
+		newErr    error
+		wantField string
+		wantOld   string
+		wantNew   string
+	}{
+		{name: "old timeout", oldErr: timeoutErr, wantField: "probe.timeout", wantOld: "timeout", wantNew: "status 200"},
+		{name: "new timeout", newErr: timeoutErr, wantField: "probe.timeout", wantOld: "status 200", wantNew: "timeout"},
+		{name: "new handshake", newErr: handshakeErr, wantField: "probe.handshake", wantOld: "status 200", wantNew: "TLS handshake failure"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := edgesContext(t)
+			defer cancel()
+			config := edgeConfig(t, []model.ProbeCase{edgeCase("a", "h", "/a")})
+			var oldProbes, newProbes atomic.Int32
+			report, err := Run(ctx, config, fakeClock{ticksOf(8)}, func(_ context.Context, request probe.Request) (result.Result, error) {
+				if request.Endpoint.Addr.String() == "10.0.0.1" {
+					oldProbes.Add(1)
+					if test.oldErr != nil {
+						return result.Result{}, test.oldErr
+					}
+				} else {
+					newProbes.Add(1)
+					if test.newErr != nil {
+						return result.Result{}, test.newErr
+					}
+				}
+				return result.Result{StatusCode: 200}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if oldProbes.Load() != 1 || newProbes.Load() != 1 {
+				t.Fatalf("probes old=%d new=%d, want both sides contacted once", oldProbes.Load(), newProbes.Load())
+			}
+			if report.Verdict != model.OutcomeDifferent || report.Coverage.Different != 1 {
+				t.Fatalf("report = %+v", report)
+			}
+			evaluation := report.Cases[0]
+			if evaluation.Outcome != model.OutcomeDifferent || evaluation.Error != "" {
+				t.Fatalf("evaluation = %+v", evaluation)
+			}
+			if len(evaluation.Differences) != 1 {
+				t.Fatalf("differences = %+v", evaluation.Differences)
+			}
+			difference := evaluation.Differences[0]
+			if difference.Code != diag.CodeCompareProbe || difference.Field != test.wantField || difference.Old != test.wantOld || difference.New != test.wantNew {
+				t.Fatalf("difference = %+v", difference)
+			}
+		})
+	}
+}
+
+// Source: docs/adr/0013-one-sided-probe-failure.md; only a one-sided timeout or
+// handshake is a difference. A non-timeout, non-handshake error and two failed
+// sides stay INCONCLUSIVE with VAR-NET-0001, and the new side is still probed.
+func TestRunProbeFailureWithoutOneSidedDifferenceStaysInconclusive(t *testing.T) {
+	tests := []struct {
+		name   string
+		oldErr error
+		newErr error
+	}{
+		{name: "non qualifying error", oldErr: errors.New("boom")},
+		{name: "both sides timeout", oldErr: fmt.Errorf("probe: %w", context.DeadlineExceeded), newErr: fmt.Errorf("probe: %w", context.DeadlineExceeded)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := edgesContext(t)
+			defer cancel()
+			config := edgeConfig(t, []model.ProbeCase{edgeCase("a", "h", "/a")})
+			var newProbes atomic.Int32
+			report, err := Run(ctx, config, fakeClock{ticksOf(8)}, func(_ context.Context, request probe.Request) (result.Result, error) {
+				if request.Endpoint.Addr.String() == "10.0.0.1" {
+					if test.oldErr != nil {
+						return result.Result{}, test.oldErr
+					}
+				} else {
+					newProbes.Add(1)
+					if test.newErr != nil {
+						return result.Result{}, test.newErr
+					}
+				}
+				return result.Result{StatusCode: 200}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if newProbes.Load() == 0 {
+				t.Fatal("the new side was never probed")
+			}
+			evaluation := report.Cases[0]
+			if evaluation.Outcome != model.OutcomeInconclusive || !strings.Contains(evaluation.Error, string(diag.CodeEndpointUnreachable)) {
+				t.Fatalf("evaluation = %+v", evaluation)
+			}
+		})
 	}
 }
 

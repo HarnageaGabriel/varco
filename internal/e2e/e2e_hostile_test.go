@@ -149,6 +149,25 @@ func assertProbeFailure(t *testing.T, result runResult, report runReportDoc, sta
 	}
 }
 
+// assertOneSidedTimeout asserts a timeout on the new side against an answering
+// old side: a DIFFERENT case with a VAR-CMP-0008 probe.timeout difference
+// (docs/adr/0013-one-sided-probe-failure.md).
+func assertOneSidedTimeout(t *testing.T, result runResult, report runReportDoc) {
+	t.Helper()
+	assertHostileOutcome(t, result, report, 1, "DIFFERENT", "DIFFERENT")
+	caseReport := report.Cases[0]
+	if caseReport.Error != "" {
+		t.Fatalf("case error = %q, want empty", caseReport.Error)
+	}
+	if len(caseReport.Differences) != 1 {
+		t.Fatalf("differences = %+v, want one probe.timeout", caseReport.Differences)
+	}
+	difference := caseReport.Differences[0]
+	if difference.Code != "VAR-CMP-0008" || difference.Field != "probe.timeout" {
+		t.Fatalf("difference = %+v, want VAR-CMP-0008 probe.timeout", difference)
+	}
+}
+
 func assertElapsed(t *testing.T, elapsed, minimum, maximum time.Duration) {
 	t.Helper()
 	if elapsed < minimum || elapsed >= maximum {
@@ -157,7 +176,8 @@ func assertElapsed(t *testing.T, elapsed, minimum, maximum time.Duration) {
 }
 
 // Source: internal/probe/probe.go Do wraps the complete request in --timeout;
-// docs/adr/0007-verdict-model.md makes a timeout INCONCLUSIVE with exit code 3.
+// docs/adr/0013-one-sided-probe-failure.md makes a one-sided timeout DIFFERENT
+// with exit code 1.
 func TestHostileSlowLorisHeaders(t *testing.T) {
 	old := startServer(t, ok200Handler)
 	newAddr := startRawHTTPServer(t, func(ctx context.Context, conn net.Conn) {
@@ -177,17 +197,18 @@ func TestHostileSlowLorisHeaders(t *testing.T) {
 		<-ctx.Done()
 	})
 	result, report, elapsed := runHostileCLI(t, "plan-hostile-http.json", old.Listener.Addr().String(), newAddr)
-	assertProbeFailure(t, result, report, "read response")
+	assertOneSidedTimeout(t, result, report)
 	assertElapsed(t, elapsed, 900*time.Millisecond, 5*time.Second)
 }
 
 // Source: internal/probe/probe.go Do applies --timeout while reading a response;
-// docs/exit-codes.md maps an unobservable case to exit code 3.
+// docs/adr/0013-one-sided-probe-failure.md maps a one-sided timeout to
+// DIFFERENT with exit code 1.
 func TestHostileSilentServer(t *testing.T) {
 	old := startServer(t, ok200Handler)
 	newAddr := startRawHTTPServer(t, func(ctx context.Context, _ net.Conn) { <-ctx.Done() })
 	result, report, elapsed := runHostileCLI(t, "plan-hostile-http.json", old.Listener.Addr().String(), newAddr)
-	assertProbeFailure(t, result, report, "read response")
+	assertOneSidedTimeout(t, result, report)
 	assertElapsed(t, elapsed, 900*time.Millisecond, 5*time.Second)
 }
 
@@ -255,7 +276,7 @@ func TestHostileEndlessChunkedBody(t *testing.T) {
 		}
 	})
 	result, report, elapsed := runHostileCLI(t, "plan-hostile-http.json", old.Listener.Addr().String(), newAddr)
-	assertProbeFailure(t, result, report, "")
+	assertOneSidedTimeout(t, result, report)
 	assertElapsed(t, elapsed, 900*time.Millisecond, 3*time.Second)
 }
 
@@ -356,10 +377,9 @@ func startRawTLSServer(t *testing.T, afterHandshake func(net.Conn)) string {
 	})
 }
 
-// Source: docs/adr/0003-probe-safety.md defines probe TLS behavior; ADR 0007
-// classifies TLS and response-read failures as INCONCLUSIVE. Both sides point
-// at the one TLS listener: the first failed probe ends the case, so the
-// listener serves a single connection.
+// Source: docs/adr/0003-probe-safety.md defines probe TLS behavior. Both sides
+// point at the one TLS listener, which serves a single connection, so the new
+// side fails too and the case stays INCONCLUSIVE (VAR-NET-0001).
 func TestHostileTLS(t *testing.T) {
 	t.Run("garbage after handshake", func(t *testing.T) {
 		addr := startRawTLSServer(t, func(conn net.Conn) {

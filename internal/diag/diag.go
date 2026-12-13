@@ -33,6 +33,9 @@ const (
 	CodeCompareBody Code = "VAR-CMP-0006"
 	// CodeCompareCookie reports a Set-Cookie attribute mismatch.
 	CodeCompareCookie Code = "VAR-CMP-0007"
+	// CodeCompareProbe reports one endpoint failing a probe while the other
+	// answered.
+	CodeCompareProbe Code = "VAR-CMP-0008"
 	// CodePlanAnnotationNotTestable reports an annotation varco cannot test black-box.
 	CodePlanAnnotationNotTestable Code = "VAR-PLAN-0001"
 	// CodePlanRegexSample reports a regex path varco cannot sample.
@@ -142,6 +145,7 @@ func List() []Entry {
 		{Code: CodeCompareCertificate, Area: "CMP", Title: "Certificate differs", Severity: SeverityInfo, Description: "A compared leaf certificate field differs between endpoints.", Remediation: "Confirm that the certificate change is expected."},
 		{Code: CodeCompareBody, Area: "CMP", Title: "Body differs", Severity: SeverityInfo, Description: "The response body hash, captured size, or truncation state differs.", Remediation: "Review the response content returned by each endpoint."},
 		{Code: CodeCompareCookie, Area: "CMP", Title: "Cookie attributes differ", Severity: SeverityInfo, Description: "The endpoints set different cookie names or cookie security and scope attributes. Cookie values are never compared or reported.", Remediation: "Align the Set-Cookie attributes, or confirm that the difference is expected."},
+		{Code: CodeCompareProbe, Area: "CMP", Title: "One endpoint failed the probe", Severity: SeverityInfo, Description: "One endpoint answered the request while the other failed with a timeout or a TLS handshake error. The difference field is probe.timeout or probe.handshake.", Remediation: "Confirm that the failing endpoint should answer this request: check its network reachability, timeout budget and TLS configuration."},
 		{Code: CodeInvalidFlag, Area: "CFG", Title: "Invalid flag", Severity: SeverityError, Description: "A command-line flag is unknown or has an invalid value.", Remediation: "Correct the flag name or value and retry."},
 		{Code: CodeExceptionsFile, Area: "CFG", Title: "Invalid exceptions file", Severity: SeverityError, Description: "The --exceptions file cannot be parsed, uses an unsupported version, or defines an exception with a missing id, a duplicate id, a missing reason, an invalid date, or an invalid glob.", Remediation: "Fix the exceptions file and retry; see docs/run.md for the schema."},
 		{Code: CodeEndpointUnreachable, Area: "NET", Title: "Endpoint unreachable", Severity: SeverityError, Description: "The probe could not connect to the configured endpoint.", Remediation: "Verify the endpoint address, port, and network reachability."},

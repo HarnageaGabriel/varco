@@ -3,8 +3,10 @@ package engine
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"sort"
@@ -114,9 +116,11 @@ func normalizeBodyPolicy(bodyPolicy compare.BodyPolicy) compare.BodyPolicy {
 
 // Run executes every case against both endpoints and returns a versioned
 // report. Cases are sorted by the plan's order key, so the report never depends
-// on completion order. A probe failure makes its case INCONCLUSIVE (VAR-NET-0001)
-// and the run continues; context cancellation stops scheduling and reports the
-// remaining cases as skipped.
+// on completion order. A probe failure on both sides, or any probe error other
+// than a timeout or TLS handshake failure, makes its case INCONCLUSIVE
+// (VAR-NET-0001); a timeout or handshake failure on exactly one side makes it
+// DIFFERENT (VAR-CMP-0008). In every case the run continues; context
+// cancellation stops scheduling and reports the remaining cases as skipped.
 func Run(ctx context.Context, config RunConfig, clk clock.Clock, probeFn ProbeFunc) (model.RunReport, error) {
 	if err := ValidateRate(config.Rate); err != nil {
 		return model.RunReport{}, err
@@ -234,15 +238,26 @@ func Run(ctx context.Context, config RunConfig, clk clock.Clock, probeFn ProbeFu
 	return report, nil
 }
 
+// probeFailure is one endpoint's failed probe within a case.
+type probeFailure struct {
+	label string
+	err   error
+}
+
 // runCase probes the old and new endpoints back to back for one case, Repeat
-// times each. A probe error makes the case INCONCLUSIVE; a cancellation of the
-// run context makes it a skipped case. A field that differs between repeated
+// times each. Both endpoints are always attempted, even when the first fails. A
+// cancellation of the run context makes the case a skipped case. When exactly
+// one side fails with a timeout or a TLS handshake error the case is DIFFERENT
+// (VAR-CMP-0008), because the other side answered and the failure is the
+// observed behavior of the failing side. Two failed sides, or any other probe
+// error, stay INCONCLUSIVE (VAR-NET-0001). A field that differs between repeated
 // observations of one endpoint is unstable, and an unstable status makes the
 // case INCONCLUSIVE.
 func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limiter *rateLimiter, probeFn ProbeFunc) (model.Evaluation, error) {
 	targets := []endpoint.Endpoint{config.Old.ForScheme(item.Scheme), config.New.ForScheme(item.Scheme)}
 	labels := []string{model.EndpointOld, model.EndpointNew}
 	observations := make([][]result.Result, len(targets))
+	failures := make([]*probeFailure, len(targets))
 	for i, target := range targets {
 		results := make([]result.Result, 0, config.Repeat)
 		for range config.Repeat {
@@ -268,20 +283,23 @@ func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limite
 				if errors.As(err, &diagnosticError) {
 					return model.Evaluation{}, err
 				}
-				message := fmt.Sprintf("probe %s: %v", labels[i], err)
-				diagnostic, diagErr := diag.New(diag.CodeEndpointUnreachable, message)
-				if diagErr != nil {
-					return model.Evaluation{}, diagErr
-				}
-				evaluation := baseEvaluation(item)
-				evaluation.Outcome = model.OutcomeInconclusive
-				evaluation.Differences = []model.Difference{}
-				evaluation.Error = fmt.Sprintf("%s: %s", diagnostic.Code, diagnostic.Message)
-				return evaluation, nil
+				failures[i] = &probeFailure{label: labels[i], err: err}
+				break
 			}
 			results = append(results, captured)
 		}
 		observations[i] = results
+	}
+	// A difference needs one answering side and one failing side. Two failures
+	// cannot show which endpoint behaves differently, so they stay inconclusive.
+	if failures[0] != nil && failures[1] != nil {
+		return inconclusiveProbeEvaluation(item, *failures[0])
+	}
+	if failures[0] != nil {
+		return oneSidedProbeEvaluation(item, model.EndpointOld, *failures[0], observations[1], config)
+	}
+	if failures[1] != nil {
+		return oneSidedProbeEvaluation(item, model.EndpointNew, *failures[1], observations[0], config)
 	}
 	unstable := model.Unstable{
 		Old: unstableFields(item.Path, observations[0]),
@@ -301,6 +319,65 @@ func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limite
 	if evaluation.Outcome == model.OutcomeDifferent {
 		evaluation.Explanations = explain.Explain(evaluation, evaluation.Family)
 	}
+	return evaluation, nil
+}
+
+// oneSidedProbeEvaluation reports a case where exactly one endpoint failed a
+// probe and the other answered. A timeout or TLS handshake failure on one side
+// is a difference (VAR-CMP-0008) because the other side's answer proves the
+// request reached a working endpoint; the failing side is the observed
+// behavior. Any other probe error stays INCONCLUSIVE with VAR-NET-0001: it may
+// be a transient network fault rather than a behavioral difference.
+func oneSidedProbeEvaluation(item model.ProbeCase, side string, failure probeFailure, answered []result.Result, config RunConfig) (model.Evaluation, error) {
+	field, ok := oneSidedFailureField(failure.err)
+	if !ok {
+		return inconclusiveProbeEvaluation(item, failure)
+	}
+	failureValue := "timeout"
+	if field == "probe.handshake" {
+		failureValue = "TLS handshake failure"
+	}
+	answeredValue := fmt.Sprintf("status %d", answered[0].StatusCode)
+	difference := compare.Difference{Path: item.Path, Code: diag.CodeCompareProbe, Field: field}
+	if side == model.EndpointOld {
+		difference.Old, difference.New = failureValue, answeredValue
+	} else {
+		difference.Old, difference.New = answeredValue, failureValue
+	}
+	evaluation := policy.Evaluate(item, []compare.Difference{difference}, config.Exceptions, config.Now, model.Unstable{})
+	if evaluation.Outcome == model.OutcomeDifferent {
+		evaluation.Explanations = explain.Explain(evaluation, evaluation.Family)
+	}
+	return evaluation, nil
+}
+
+// oneSidedFailureField classifies a probe error that becomes a difference when
+// exactly one side fails. A context deadline is a timeout and a crypto/tls
+// handshake error is a handshake; every other error stays inconclusive.
+func oneSidedFailureField(err error) (string, bool) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
+		return "probe.timeout", true
+	}
+	var recordHeader tls.RecordHeaderError
+	var alert tls.AlertError
+	var verification *tls.CertificateVerificationError
+	if errors.As(err, &recordHeader) || errors.As(err, &alert) || errors.As(err, &verification) {
+		return "probe.handshake", true
+	}
+	return "", false
+}
+
+// inconclusiveProbeEvaluation reports a case a probe failure left unobservable.
+func inconclusiveProbeEvaluation(item model.ProbeCase, failure probeFailure) (model.Evaluation, error) {
+	message := fmt.Sprintf("probe %s: %v", failure.label, failure.err)
+	diagnostic, diagErr := diag.New(diag.CodeEndpointUnreachable, message)
+	if diagErr != nil {
+		return model.Evaluation{}, diagErr
+	}
+	evaluation := baseEvaluation(item)
+	evaluation.Outcome = model.OutcomeInconclusive
+	evaluation.Differences = []model.Difference{}
+	evaluation.Error = fmt.Sprintf("%s: %s", diagnostic.Code, diagnostic.Message)
 	return evaluation, nil
 }
 
