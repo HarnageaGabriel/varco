@@ -780,7 +780,7 @@ func TestTruncateCertificateText(t *testing.T) {
 }
 
 func TestCaptureCertificateBoundsNames(t *testing.T) {
-	certificate := captureCertificate(&x509.Certificate{
+	certificate := captureCertificate([]*x509.Certificate{{
 		Raw:          []byte("bounded names"),
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: strings.Repeat("s", maxCertificateSubjectBytes+100)},
@@ -789,7 +789,7 @@ func TestCaptureCertificateBoundsNames(t *testing.T) {
 			strings.Repeat("d", maxCertificateDNSNameBytes),
 			strings.Repeat("e", 5000),
 		},
-	})
+	}})
 	if len(certificate.Subject) > maxCertificateSubjectBytes || !strings.HasSuffix(certificate.Subject, certificateCutMarker) {
 		t.Fatalf("subject = %q", certificate.Subject)
 	}
@@ -815,8 +815,8 @@ func TestCaptureCertificateFingerprintUsesFullRawCertificate(t *testing.T) {
 			Subject:      pkix.Name{CommonName: strings.Repeat("n", maxCertificateSubjectBytes+100)},
 		}
 	}
-	capturedA := captureCertificate(leaf(rawA))
-	capturedB := captureCertificate(leaf(rawB))
+	capturedA := captureCertificate([]*x509.Certificate{leaf(rawA)})
+	capturedB := captureCertificate([]*x509.Certificate{leaf(rawB)})
 	if capturedA.Subject != capturedB.Subject {
 		t.Fatalf("equally truncated subjects differ: %q != %q", capturedA.Subject, capturedB.Subject)
 	}
@@ -826,5 +826,84 @@ func TestCaptureCertificateFingerprintUsesFullRawCertificate(t *testing.T) {
 	}
 	if capturedA.Fingerprint == capturedB.Fingerprint {
 		t.Fatal("certificates differing after the captured fields have equal fingerprints")
+	}
+}
+
+// chainEntry reduces a certificate to the captured chain fields, so a test
+// can compare the captured chain with the certificates the server sent.
+func chainEntry(certificate *x509.Certificate) result.ChainCertificate {
+	fingerprint := sha256.Sum256(certificate.Raw)
+	return result.ChainCertificate{
+		Subject:     certificate.Subject.String(),
+		Issuer:      certificate.Issuer.String(),
+		Fingerprint: hex.EncodeToString(fingerprint[:]),
+	}
+}
+
+// Source: GitHub issue #113. A server presenting a leaf and its intermediate
+// has both captured in handshake order, and the leaf-only fields stay the
+// leaf's own fields.
+func TestDoCapturesCertificateChain(t *testing.T) {
+	ctx := probeContext(t)
+	notBefore := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
+	notAfter := time.Date(2031, time.January, 1, 0, 0, 0, 0, time.UTC)
+	authorityDER, authority, authorityKey := newTLSCertificateAuthority(t, "varco chain authority", notBefore, notAfter)
+	chained, leaf := newTLSCertificate(t, tlsCertificateSpec{
+		commonName: "chain.example.com",
+		dnsNames:   []string{"chain.example.com"},
+		notBefore:  notBefore,
+		notAfter:   notAfter,
+		serial:     42,
+		issuer:     authority,
+		issuerKey:  authorityKey,
+	})
+	chained.Certificate = append(chained.Certificate, authorityDER)
+	server, _ := startProbeTLSServer(t, tlsServerSpec{certificates: []tls.Certificate{chained}})
+	request := probeRequest(t, server.Listener.Addr().String())
+	request.SNI = "chain.example.com"
+	got, err := Do(ctx, request)
+	if err != nil {
+		t.Fatalf("the probe failed: %v", err)
+	}
+	if got.StatusCode != 200 || got.Certificate == nil {
+		t.Fatalf("result=%+v", got)
+	}
+	want := []result.ChainCertificate{chainEntry(leaf), chainEntry(authority)}
+	if !slices.Equal(got.Certificate.Chain, want) {
+		t.Fatalf("chain = %+v, want %+v", got.Certificate.Chain, want)
+	}
+	if got.Certificate.Subject != leaf.Subject.String() || got.Certificate.Issuer != leaf.Issuer.String() {
+		t.Fatalf("leaf subject/issuer = %q/%q, want %q/%q", got.Certificate.Subject, got.Certificate.Issuer, leaf.Subject.String(), leaf.Issuer.String())
+	}
+	fingerprint := sha256.Sum256(leaf.Raw)
+	if got.Certificate.Fingerprint != hex.EncodeToString(fingerprint[:]) {
+		t.Fatalf("leaf fingerprint = %q, want %q", got.Certificate.Fingerprint, hex.EncodeToString(fingerprint[:]))
+	}
+}
+
+// Source: GitHub issue #113; the chain bound mirrors the DNS-name bound of
+// captureDNSNames (internal/probe/probe.go): keep the first certificates in
+// handshake order and mark the cut.
+func TestCaptureCertificateChainBoundsLength(t *testing.T) {
+	peer := make([]*x509.Certificate, maxCertificateChainCerts+3)
+	for i := range peer {
+		peer[i] = &x509.Certificate{
+			Raw:          []byte{byte(i)},
+			SerialNumber: big.NewInt(int64(i)),
+			Subject:      pkix.Name{CommonName: fmt.Sprintf("c%d", i)},
+		}
+	}
+	got := captureCertificateChain(peer)
+	if len(got) != maxCertificateChainCerts+1 {
+		t.Fatalf("chain length = %d, want %d", len(got), maxCertificateChainCerts+1)
+	}
+	for i := range maxCertificateChainCerts {
+		if got[i] != chainEntry(peer[i]) {
+			t.Fatalf("chain[%d] = %+v, want %+v", i, got[i], chainEntry(peer[i]))
+		}
+	}
+	marker := result.ChainCertificate{Subject: fmt.Sprintf("%s+3 more", certificateCutMarker)}
+	if got[maxCertificateChainCerts] != marker {
+		t.Fatalf("cut marker = %+v, want %+v", got[maxCertificateChainCerts], marker)
 	}
 }
