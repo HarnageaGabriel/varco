@@ -295,7 +295,15 @@ behind it.
 probes so the certificate details can be captured, and "certificate trust is
 not reported as pass or fail" ([ADR 0003](adr/0003-probe-safety.md)). An
 expired or untrusted certificate does not fail a run; only the compared leaf
-fields differ.
+and chain fields differ. The peer chain is captured in handshake order -
+subject, issuer and SHA-256 fingerprint per certificate, bounded like the
+leaf fields ([`internal/probe/probe.go`](../internal/probe/probe.go),
+`captureCertificateChain`) - and compared as `certificate.chain`, so a
+changed intermediate certificate is observable even when the leaf is equal.
+The comparison skips self-signed certificates after the leaf (subject equals
+issuer): clients ignore a server-sent trust anchor, so a root sent or omitted
+is not reported. The capture keeps the full chain as sent; a self-signed leaf
+is still compared and the `...+N more` cut marker is never dropped.
 
 **Rate limiting is always on** and requests go only to the endpoints the user
 names ([ADR 0003](adr/0003-probe-safety.md)).
@@ -405,7 +413,7 @@ record; each item names the reason it is outside varco's reach.
    ([`internal/probe/probe.go`](../internal/probe/probe.go)).
 4. **The TLS version range, cipher suites, client-certificate (mTLS)
    authentication and OCSP stapling.** One handshake is performed and the leaf
-   fields are compared; trust is never asserted
+   and chain fields are compared; trust is never asserted
    ([ADR 0003](adr/0003-probe-safety.md)).
 5. **Load, latency, throughput, connection reuse and upstream health under
    traffic.** No timing is compared and load testing is out of scope
