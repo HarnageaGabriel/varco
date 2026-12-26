@@ -168,9 +168,11 @@ Real captured output, unedited, is committed under
 `internal/gateway/testdata/i2g-*.yaml` (class-filter, app-root-redirect,
 rewrite-cors, multi-regex-host) with goldens. On those fixtures the combined
 Ingress + converted plan is identical to the Ingress-only plan for
-class-filter, app-root-redirect and rewrite-cors (61, 19 and 21 cases). From
-the converted output alone the plan carried findings, not errors: a `CORS`
-filter skipped with `VAR-PLAN-0012` (issue #143), an unsamplable regex path
-with `VAR-PLAN-0002` (issue #144), and an `HTTPRoute` without hostnames
-needing `--default-host` (`VAR-PLAN-0005`). The guide in
+class-filter and app-root-redirect (61 and 19 cases); for rewrite-cors the 21
+cases are the same and the combined plan adds findings. From the converted
+output alone the plan carries findings, not errors: an unsamplable regex path
+with `VAR-PLAN-0002` (multi-regex-host and rewrite-cors, issue #144), and an
+`HTTPRoute` without hostnames needing `--default-host` (`VAR-PLAN-0005`,
+seen on a converted hostless Ingress, not committed). A `CORS` filter first
+skipped the rule with `VAR-PLAN-0012`; issue #143 plans it. The guide in
 [`docs/ingress2gateway.md`](../ingress2gateway.md) records the flow.

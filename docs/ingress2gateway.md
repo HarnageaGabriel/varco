@@ -59,16 +59,17 @@ range. If a controller answers on a NodePort, add `--old-http`, `--old-https`,
 
 The result is a plan that keeps the Ingress as the reference of every
 equivalent request. On the captured fixtures the combined plan for
-`class-filter`, `app-root-redirect` and `rewrite-cors` is identical to the plan
-of the Ingress alone (61, 19 and 21 cases): nothing lost, nothing duplicated.
-Planning from the converted output alone gave 19 cases for
-`app-root-redirect` and 25 for `class-filter` (counted before the `CORS`
-filter was planned), with these findings:
+`class-filter` and `app-root-redirect` is identical to the plan of the Ingress
+alone (61 and 19 cases): nothing lost, nothing duplicated. For `rewrite-cors`
+the 21 cases are the same, and the combined plan adds findings for the regex
+paths below. Planning from the converted output alone gives 19 cases for
+`app-root-redirect` and 25 for `class-filter`, and these findings on the other
+fixtures:
 
-| Finding | Cause |
-|---|---|
-| `VAR-PLAN-0002` | a regex path such as `(?i)/api/v1/items(/\|$)(.*).*` cannot be sampled (tracked in issue #144) |
-| `VAR-PLAN-0005` | an `HTTPRoute` without hostnames needs `--default-host` |
+| Finding | Fixture | Cause |
+|---|---|---|
+| `VAR-PLAN-0002` | `i2g-multi-regex-host`, `i2g-rewrite-cors` | a regex path such as `(?i)/api/v1/items(/\|$)(.*).*` cannot be sampled (tracked in issue #144) |
+| `VAR-PLAN-0005` | not captured | an `HTTPRoute` without hostnames needs `--default-host` |
 
 ## What varco covers and what it does not
 
