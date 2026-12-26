@@ -200,6 +200,7 @@ Nothing is guessed per field:
 | header and query matches | `VAR-PLAN-0012` finding: credential-bearing and reachability is unknown |
 | `RequestRedirect` | base `GET` plus a note; comparing status and `Location` is the probe |
 | `URLRewrite` | base plus `subpath` plus a note; the rewritten path is never computed |
+| `CORS` | planned like a rule without the filter, every family of its matches, with a note that the CORS response headers are compared by the probe, not derived from the filter |
 | other rule or backend filters | `VAR-PLAN-0012` finding; the whole rule is skipped, never silently planned |
 | `backendRefs` weight | an explicit `0` on every backend means no traffic: `VAR-PLAN-0012` finding; an absent weight is the default and plans |
 | non-HTTP(S) listeners, HTTPS with a TLS mode other than `Terminate` | `VAR-PLAN-0012` finding; an omitted `tls.mode` defaults to `Terminate` (the Gateway API default) |

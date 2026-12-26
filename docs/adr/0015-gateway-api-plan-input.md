@@ -142,3 +142,14 @@ against real output before golden fixtures are committed.
 
 - GitHub issue #123, `task: record ADR for Gateway API plan input`.
 - Investigation of 2026-12-13.
+
+## Addendum (2026-12-26)
+
+Real `ingress2gateway` v1.2.0 output for an Ingress with `enable-cors` carries
+a rule filter of `type: CORS`, which does not change which paths match. The
+planner now plans a rule whose only unsupported filter is `CORS` exactly like
+a rule without it (every family of its matches), adding a note that the CORS
+response headers are compared by the probe, not derived from the filter. A
+rule with `CORS` plus any other unsupported filter is still skipped with a
+`VAR-PLAN-0012` finding. The filter payload stays uncaptured in
+`internal/gateway`; `Filter.Type` is kept verbatim.
