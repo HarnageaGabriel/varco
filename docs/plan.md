@@ -190,8 +190,8 @@ Gateway API resources feed the same generic case core as Ingress paths,
 regardless of `--profile` ([ADR 0015](adr/0015-gateway-api-plan-input.md)).
 varco verifies equivalence against what the original Ingresses describe; it
 never validates the conversion itself. The plan core accepts the parsed
-resources through `plan.Options.GatewayResources`; wiring them into the
-`varco plan` and `varco run -f` input flags is a separate change.
+resources through `plan.Options.GatewayResources`, and `varco plan -f` and
+`varco run -f` read them from the same input as Ingress manifests.
 
 Nothing is guessed per field:
 

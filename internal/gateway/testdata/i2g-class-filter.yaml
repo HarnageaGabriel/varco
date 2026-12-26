@@ -1,0 +1,67 @@
+# Captured with ingress2gateway v1.2.0 (kubernetes-sigs/ingress2gateway, Windows x86_64 release):
+#   ingress2gateway print --providers=ingress-nginx --input-file=in-class-filter.yaml
+# from testdata/plan/class-filter.yaml. Output unedited below. Captured 2026-12-26.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: nginx
+  namespace: shop
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - hostname: class-checkout.example.com
+    name: class-checkout-example-com-http
+    port: 80
+    protocol: HTTP
+  - hostname: class-legacy.example.com
+    name: class-legacy-example-com-http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: legacy-class-legacy-example-com
+  namespace: shop
+spec:
+  hostnames:
+  - class-legacy.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: legacy
+      port: 8080
+    matches:
+    - path:
+        type: PathPrefix
+        value: /legacy
+status:
+  parents: []
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: checkout-class-checkout-example-com
+  namespace: shop
+spec:
+  hostnames:
+  - class-checkout.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: checkout
+      port: 8080
+    matches:
+    - path:
+        type: PathPrefix
+        value: /checkout
+status:
+  parents: []
