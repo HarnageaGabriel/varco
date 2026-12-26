@@ -454,6 +454,11 @@ func TestBuildRegexSample(t *testing.T) {
 		{path: "^/a/[0-9]+$", wantFind: true},
 		{path: "/a/[0-9]+", wantFind: true},
 		{path: "/(a|b)", wantFind: true},
+		{path: "/api/(/|$).*", wantFind: true},
+		{path: "/api//(.*).*", wantFind: true},
+		{path: "/foo/(/|$)(.*)", wantFind: true},
+		{path: "//.*", wantFind: true},
+		{path: "/(/|$).*", wantFind: true},
 	}
 	for _, test := range tests {
 		t.Run(test.path, func(t *testing.T) {

@@ -899,7 +899,8 @@ func regexSample(pattern string) (string, bool) {
 func regexSuffixSample(candidate string) (string, bool, bool) {
 	for _, suffix := range []string{"(/|$)(.*)", "(/|$)", "(/.*)", "/(.*)", "/.*", "(.*)"} {
 		if literal, ok := strings.CutSuffix(candidate, suffix); ok {
-			if literal == "" || containsRegexMeta(literal) {
+			// A literal ending in "/" would make the suffix demand a second slash.
+			if literal == "" || strings.HasSuffix(literal, "/") || containsRegexMeta(literal) {
 				return "", false, true
 			}
 			return strings.TrimSuffix(literal, "/") + "/" + probeSegment, true, true
