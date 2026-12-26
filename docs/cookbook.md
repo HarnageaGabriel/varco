@@ -26,6 +26,8 @@ Every command below is a real flag combination, taken from
 - The Ingress objects of the cutover are available as manifests, in the
   cluster, or both.
 - varco is installed and verified, per [install.md](install.md).
+- Migrating with `ingress2gateway`? Plan from both the Ingresses and the
+  converted output; see [ingress2gateway.md](ingress2gateway.md).
 
 ## Step 1 - the two controllers, side by side
 

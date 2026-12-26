@@ -1,0 +1,81 @@
+# Captured with ingress2gateway v1.2.0 (kubernetes-sigs/ingress2gateway, Windows x86_64 release):
+#   ingress2gateway print --providers=ingress-nginx --input-file=in-rewrite-cors.yaml
+# from testdata/plan/rewrite-cors.yaml. Output unedited below. Captured 2026-12-26.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: nginx
+  namespace: shop
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - hostname: shop.example.com
+    name: shop-example-com-http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: catalog-shop-example-com
+  namespace: shop
+spec:
+  hostnames:
+  - shop.example.com
+  parentRefs:
+  - name: nginx
+  rules:
+  - backendRefs:
+    - name: catalog
+      port: 8080
+    filters:
+    - cors:
+        allowCredentials: true
+        allowHeaders:
+        - X-Request-Id
+        - X-Tenant
+        allowMethods:
+        - GET
+        - PUT
+        - POST
+        - DELETE
+        - PATCH
+        - OPTIONS
+        allowOrigins:
+        - '*'
+        maxAge: 1728000
+      type: CORS
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)/catalog(/|$)(.*).*
+  - backendRefs:
+    - name: cart
+      port: 8080
+    filters:
+    - cors:
+        allowCredentials: true
+        allowHeaders:
+        - X-Request-Id
+        - X-Tenant
+        allowMethods:
+        - GET
+        - PUT
+        - POST
+        - DELETE
+        - PATCH
+        - OPTIONS
+        allowOrigins:
+        - '*'
+        maxAge: 1728000
+      type: CORS
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)/cart.*
+status:
+  parents: []

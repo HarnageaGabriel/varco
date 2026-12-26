@@ -1,0 +1,215 @@
+{
+  "resources": [
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "Gateway",
+      "namespace": "prod",
+      "name": "nginx",
+      "gateway": {
+        "className": "nginx",
+        "listeners": [
+          {
+            "name": "api-example-com-http",
+            "hostname": "api.example.com",
+            "port": 80,
+            "protocol": "HTTP"
+          },
+          {
+            "name": "api-example-com-https",
+            "hostname": "api.example.com",
+            "port": 443,
+            "protocol": "HTTPS",
+            "tls": {
+              "certificateRefs": [
+                {
+                  "kind": "Secret",
+                  "name": "api-example-tls"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "HTTPRoute",
+      "namespace": "prod",
+      "name": "checkout-api-api-example-com",
+      "httpRoute": {
+        "hostnames": [
+          "api.example.com"
+        ],
+        "parentRefs": [
+          {
+            "name": "nginx",
+            "sectionName": "api-example-com-https",
+            "port": 443
+          }
+        ],
+        "rules": [
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)/api/v1/items(/|$)(.*).*"
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "checkout",
+                "port": 80
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)/health.*"
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "checkout",
+                "port": 80
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)^/legacy.*"
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "legacy",
+                "port": 80
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)/header.*"
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "checkout",
+                "port": 80
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "HTTPRoute",
+      "namespace": "prod",
+      "name": "checkout-api-api-example-com-http",
+      "httpRoute": {
+        "hostnames": [
+          "api.example.com"
+        ],
+        "parentRefs": [
+          {
+            "name": "nginx",
+            "port": 80
+          }
+        ],
+        "rules": [
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)/api/v1/items(/|$)(.*).*"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestRedirect",
+                "requestRedirect": {
+                  "scheme": "https",
+                  "statusCode": 308
+                }
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)/health.*"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestRedirect",
+                "requestRedirect": {
+                  "scheme": "https",
+                  "statusCode": 308
+                }
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)^/legacy.*"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestRedirect",
+                "requestRedirect": {
+                  "scheme": "https",
+                  "statusCode": 308
+                }
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)/header.*"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestRedirect",
+                "requestRedirect": {
+                  "scheme": "https",
+                  "statusCode": 308
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "skipped": []
+}
