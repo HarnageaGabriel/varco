@@ -454,6 +454,11 @@ func TestBuildRegexSample(t *testing.T) {
 		{path: "^/a/[0-9]+$", wantFind: true},
 		{path: "/a/[0-9]+", wantFind: true},
 		{path: "/(a|b)", wantFind: true},
+		{path: "/api/(/|$).*", wantFind: true},
+		{path: "/api//(.*).*", wantFind: true},
+		{path: "/foo/(/|$)(.*)", wantFind: true},
+		{path: "//.*", wantFind: true},
+		{path: "/(/|$).*", wantFind: true},
 	}
 	for _, test := range tests {
 		t.Run(test.path, func(t *testing.T) {
@@ -1160,11 +1165,28 @@ func TestHelpers(t *testing.T) {
 		{pattern: "/api(/.*)", want: "/api/varco-probe", ok: true},
 		{pattern: "/api(.*)", want: "/api/varco-probe", ok: true},
 		{pattern: "/api(/|$)(.*)", want: "/api/varco-probe", ok: true},
+		{pattern: "(?i)/plain", want: "/plain", ok: true},
+		{pattern: "(?i)^/plain", want: "/plain", ok: true},
+		{pattern: "(?i)/health.*", want: "/health", ok: true},
+		{pattern: "(?i)/cart.*", want: "/cart", ok: true},
+		{pattern: "(?i)^/legacy.*", want: "/legacy", ok: true},
+		{pattern: "(?i)/api/v1/items(/|$)(.*).*", want: "/api/v1/items/varco-probe", ok: true},
+		{pattern: "(?i)/catalog(/|$)(.*).*", want: "/catalog/varco-probe", ok: true},
+		{pattern: "(?i)/api(/|$)", want: "/api/varco-probe", ok: true},
 		{pattern: "/[0-9]+", ok: false},
 		{pattern: "/a/[0-9]+", ok: false},
 		{pattern: "plain", ok: false},
 		{pattern: "/(a|b)", ok: false},
+		{pattern: "/(a|b).*", ok: false},
 		{pattern: "/x/(.*)/$", ok: false},
+		{pattern: "/api((/|$))(.*)", ok: false},
+		{pattern: "/api/(?i)foo", ok: false},
+		{pattern: "/a^b", ok: false},
+		{pattern: "/a$/b", ok: false},
+		{pattern: `/api/(.*)/\1`, ok: false},
+		{pattern: `/api/\1.*`, ok: false},
+		{pattern: "/health.*.*", ok: false},
+		{pattern: "/health.?", ok: false},
 	}
 	for _, test := range regexSamples {
 		got, ok := regexSample(test.pattern)
