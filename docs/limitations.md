@@ -141,8 +141,9 @@ warnings only when `result.Profile == plan.ProfileNginx`
 
 **Regex paths are sampled, not enumerated.** A path that contains regex
 metacharacters is reduced to one literal request path, and only when the
-pattern has a literal prefix with an optional `^` anchor and one of the
-suffixes `(/|$)(.*)`, `(/|$)`, `(/.*)`, `/(.*)`, `/.*` or `(.*)`. Anything else
+pattern has a literal prefix with an optional `(?i)` flag and `^` anchor and
+one of the suffixes `(/|$)(.*)`, `(/|$)`, `(/.*)`, `/(.*)`, `/.*` or `(.*)`,
+optionally followed by a trailing `.*`. Anything else
 is reported as `VAR-PLAN-0002` and produces no case at all, because "guessing a
 matching path would produce a case whose expected result nobody can state"
 ([ADR 0005](adr/0005-plan-case-families.md);

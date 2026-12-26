@@ -6,19 +6,19 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [0.2.0] - 2026-12-27
 
-Gateway API release. varco now reads the output of ingress2gateway, so the same checks that prove a new ingress controller answers like ingress-nginx also prove a migration to Gateway API. Existing Ingress-only plans are unchanged, except for the regex change listed under Changed.
+Gateway API release. varco now reads the output of ingress2gateway, so the same checks that prove a new ingress controller answers like ingress-nginx also prove a migration to Gateway API. Ingress-only plans change only where a regex path is now sampled or refused (see Added and Changed) and where a `GRPCRoute`, `TCPRoute`, `TLSRoute` or `UDPRoute` sits beside the Ingress, which adds a `VAR-PLAN-0012` warning.
 
 ### Added
 
 - `varco plan -f` and `varco run -f` accept `gateway.networking.k8s.io/v1` `HTTPRoute` and `Gateway` manifests, alone or mixed with Ingress, so the output of `ingress2gateway print` can be verified against the old controller. A route case equal to an Ingress case is dropped in favor of the Ingress case. `--ingress-class` applies to Ingress only, and `--from-cluster` does not read Gateway API resources.
-- Add the finding `VAR-PLAN-0012` for Gateway API input varco does not plan: other route kinds (`GRPCRoute`, `TCPRoute`, `TLSRoute`, `UDPRoute`), unsupported filters, matches and listeners. A `v1beta1` Gateway API resource is refused with `VAR-PLAN-0003`.
+- Add the finding `VAR-PLAN-0012` for Gateway API input varco does not plan: other route kinds (`GRPCRoute`, `TCPRoute`, `TLSRoute`, `UDPRoute`, reported as warnings), unsupported filters, matches and listeners. A `v1beta1` `HTTPRoute` or `Gateway` is refused with `VAR-PLAN-0003`.
 - Plan an `HTTPRoute` rule that carries a `CORS` filter like a rule without it, so the route that ingress2gateway generates for `enable-cors` is covered.
-- Sample the regular expression paths that ingress2gateway generates: a leading `(?i)` and a trailing `.*`.
+- Sample the regular expression paths that ingress2gateway generates: a leading `(?i)` and a trailing `.*`, for Ingress input too (for example `(?i)/health.*` plans `/health` instead of `VAR-PLAN-0002`).
 - Add the guide [docs/ingress2gateway.md](docs/ingress2gateway.md), tested against ingress2gateway v1.2.0.
 
 ### Changed
 
-- A regex path whose literal ends in a slash before a group suffix, such as `/api/(/|$).*`, is no longer sampled and is reported as `VAR-PLAN-0002`: the sample it produced did not match the regex.
+- A regex path such as `/api/(/|$)` or `/foo/(/|$)(.*)`, whose literal ends in a slash before a group suffix, is no longer sampled and is reported as `VAR-PLAN-0002`: the sample it produced did not match the regex.
 - The inline CI example refuses an archive without its checksum line and checks that the attestation comes from the release workflow at the release tag.
 
 ## [0.1.4] - 2026-12-13

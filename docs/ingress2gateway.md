@@ -60,16 +60,20 @@ range. If a controller answers on a NodePort, add `--old-http`, `--old-https`,
 The result is a plan that keeps the Ingress as the reference of every
 equivalent request. On the captured fixtures the combined plan for
 `class-filter` and `app-root-redirect` is identical to the plan of the Ingress
-alone (61 and 19 cases): nothing lost, nothing duplicated. For `rewrite-cors`
-the 21 cases are the same, and the combined plan adds findings for the regex
-paths below. Planning from the converted output alone gives 19 cases for
-`app-root-redirect` and 25 for `class-filter`, and these findings on the other
-fixtures:
+alone (61 and 19 cases): nothing lost, nothing duplicated. For the two
+fixtures with regex paths the combined plan has more cases than the Ingress
+alone: `rewrite-cors` 23 against 21 and `multi-regex-host` 62 against 50. The
+extra cases are the exact paths of the converted routes (the `base`,
+`double-slash` and `dot-segments` families), which the plan does not emit for
+the Ingress regex paths. Nothing from the Ingress is lost, and varco sends
+those extra requests to both controllers like any other case.
 
-| Finding | Fixture | Cause |
-|---|---|---|
-| `VAR-PLAN-0002` | `i2g-multi-regex-host`, `i2g-rewrite-cors` | a regex path such as `(?i)/api/v1/items(/\|$)(.*).*` cannot be sampled (tracked in issue #144) |
-| `VAR-PLAN-0005` | not captured | an `HTTPRoute` without hostnames needs `--default-host` |
+Planning from the converted output alone gives 19 cases for
+`app-root-redirect`, 25 for `class-filter`, 13 for `rewrite-cors` and 44 for
+`multi-regex-host`, with no finding. The regex paths ingress2gateway writes,
+such as `(?i)/api/v1/items(/\|$)(.*).*`, are sampled; a regex varco cannot
+sample is reported as `VAR-PLAN-0002`. An `HTTPRoute` without hostnames needs
+`--default-host` (`VAR-PLAN-0005`); no captured fixture shows it.
 
 ## What varco covers and what it does not
 
