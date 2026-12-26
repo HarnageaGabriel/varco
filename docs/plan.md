@@ -151,13 +151,18 @@ note, because that is what ingress-nginx does. When a host's regex scope is
 active, an `Exact` path is matched as a prefix regex too, so it also gets
 `subpath` and `prefix-boundary`, with a note citing blog behavior 2. An omitted path is treated as `/`
 with a note. A path containing regex metacharacters (`^$()[]{}*+?|\`) is only
-sampled when it has a literal prefix with an optional `^` anchor and one of a
-small set of suffixes, otherwise the path is reported as unsupported rather than
+sampled when it has an optional leading `(?i)` flag, a literal prefix with an
+optional `^` anchor, and one of a small set of suffixes (optionally followed by
+a trailing `.*`); otherwise the path is reported as unsupported rather than
 guessed.
 
 - `/literal(/|$)(.*)`, `/literal(/|$)`, `/literal(/.*)`, `/literal/(.*)`,
   `/literal/.*` or `/literal(.*)` -> `/literal/varco-probe`
 - `^?/literal` -> `/literal`
+- `(?i)/literal` -> `/literal`; a trailing `.*` after a sampled path matches the
+  empty string, so `(?i)/health.*` -> `/health`
+- nested groups, alternation, anchors in the middle, backreferences and other
+  shapes stay unsupported (`VAR-PLAN-0002`)
 
 `use-regex` on any Ingress, or a `rewrite-target` anywhere on the host, turns on
 host-wide regex matching. Planning then adds a `case-flip` case for every

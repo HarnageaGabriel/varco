@@ -129,6 +129,36 @@ func TestGatewayPathFamilies(t *testing.T) {
 			families: []string{"base", "dot-segments", "double-slash"},
 		},
 		{
+			name:     "RegularExpression captured ingress2gateway capture group",
+			match:    pathMatch("RegularExpression", "(?i)/api/v1/items(/|$)(.*).*"),
+			basePath: "/api/v1/items/varco-probe",
+			families: []string{"base", "dot-segments", "double-slash"},
+		},
+		{
+			name:     "RegularExpression captured ingress2gateway trailing wildcard",
+			match:    pathMatch("RegularExpression", "(?i)/health.*"),
+			basePath: "/health",
+			families: []string{"base", "dot-segments", "double-slash"},
+		},
+		{
+			name:     "RegularExpression captured ingress2gateway anchored trailing wildcard",
+			match:    pathMatch("RegularExpression", "(?i)^/legacy.*"),
+			basePath: "/legacy",
+			families: []string{"base", "dot-segments", "double-slash"},
+		},
+		{
+			name:     "RegularExpression captured ingress2gateway plain trailing wildcard",
+			match:    pathMatch("RegularExpression", "(?i)/cart.*"),
+			basePath: "/cart",
+			families: []string{"base", "dot-segments", "double-slash"},
+		},
+		{
+			name:     "RegularExpression captured ingress2gateway catalog",
+			match:    pathMatch("RegularExpression", "(?i)/catalog(/|$)(.*).*"),
+			basePath: "/catalog/varco-probe",
+			families: []string{"base", "dot-segments", "double-slash"},
+		},
+		{
 			name:     "PathPrefix root",
 			match:    pathMatch("PathPrefix", "/"),
 			basePath: "/",

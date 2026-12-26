@@ -874,22 +874,38 @@ func containsRegexMeta(path string) bool {
 // that it cannot. Both profiles call it: the nginx profile for regex paths and
 // the Gateway API planner for RegularExpression matches (ADR 0015).
 func regexSample(pattern string) (string, bool) {
-	candidate := strings.TrimPrefix(pattern, "^")
+	candidate := strings.TrimPrefix(strings.TrimPrefix(pattern, "(?i)"), "^")
 	if !strings.HasPrefix(candidate, "/") {
 		return "", false
 	}
-	for _, suffix := range []string{"(/|$)(.*)", "(/|$)", "(/.*)", "/(.*)", "/.*", "(.*)"} {
-		if literal, ok := strings.CutSuffix(candidate, suffix); ok {
-			if literal == "" || containsRegexMeta(literal) {
-				return "", false
-			}
-			return strings.TrimSuffix(literal, "/") + "/" + probeSegment, true
+	if sample, ok, matched := regexSuffixSample(candidate); matched {
+		return sample, ok
+	}
+	if base, trimmed := strings.CutSuffix(candidate, ".*"); trimmed {
+		if sample, ok, matched := regexSuffixSample(base); matched {
+			return sample, ok
 		}
+		if !containsRegexMeta(base) {
+			return base, true
+		}
+		return "", false
 	}
 	if containsRegexMeta(candidate) {
 		return "", false
 	}
 	return candidate, true
+}
+
+func regexSuffixSample(candidate string) (string, bool, bool) {
+	for _, suffix := range []string{"(/|$)(.*)", "(/|$)", "(/.*)", "/(.*)", "/.*", "(.*)"} {
+		if literal, ok := strings.CutSuffix(candidate, suffix); ok {
+			if literal == "" || containsRegexMeta(literal) {
+				return "", false, true
+			}
+			return strings.TrimSuffix(literal, "/") + "/" + probeSegment, true, true
+		}
+	}
+	return "", false, false
 }
 
 // joinNotes drops empty notes and joins the rest with a semicolon.
