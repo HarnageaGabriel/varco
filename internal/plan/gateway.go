@@ -312,7 +312,7 @@ func validGatewayHostname(hostname string) bool {
 // unsupported filter or backend is reported and skipped whole: planning it
 // without the filter would probe a route surface the manifest does not describe.
 func (b *builder) addHTTPRouteRule(sourceKey string, ruleIndex int, rule gateway.Rule, hosts []resolvedRule, tls bool) {
-	redirect, rewrite, ok := b.ruleFilters(sourceKey, ruleIndex, rule)
+	redirect, rewrite, cors, ok := b.ruleFilters(sourceKey, ruleIndex, rule)
 	if !ok || !b.ruleBackends(sourceKey, ruleIndex, rule) {
 		return
 	}
@@ -331,6 +331,9 @@ func (b *builder) addHTTPRouteRule(sourceKey string, ruleIndex int, rule gateway
 	}
 	if rewrite {
 		shared = append(shared, "urlRewrite rewrites the upstream path; varco never computes the rewritten path")
+	}
+	if cors {
+		shared = append(shared, "CORS response headers are compared by the probe, not derived from the filter")
 	}
 	for matchIndex, match := range matches {
 		target, prefixLike, regex, notes, ok := b.prepareGatewayMatch(sourceKey, ruleIndex, matchIndex, match)
@@ -384,8 +387,10 @@ func gatewayMatchDefaults(match gateway.Match) (pathType, pathValue string) {
 
 // ruleFilters reports the supported filters of a rule and whether every filter
 // is supported. RequestRedirect and URLRewrite are planned as notes on the base
-// request; every other filter is a VAR-PLAN-0012 finding (ADR 0015).
-func (b *builder) ruleFilters(sourceKey string, ruleIndex int, rule gateway.Rule) (redirect, rewrite, ok bool) {
+// request, CORS leaves the matching surface unchanged and is noted because the
+// probe compares its response headers; every other filter is a VAR-PLAN-0012
+// finding (ADR 0015).
+func (b *builder) ruleFilters(sourceKey string, ruleIndex int, rule gateway.Rule) (redirect, rewrite, cors, ok bool) {
 	ok = true
 	for _, filter := range rule.Filters {
 		switch {
@@ -393,6 +398,8 @@ func (b *builder) ruleFilters(sourceKey string, ruleIndex int, rule gateway.Rule
 			redirect = true
 		case filter.Type == "URLRewrite" && filter.URLRewrite != nil:
 			rewrite = true
+		case filter.Type == "CORS":
+			cors = true
 		default:
 			ok = false
 			b.addFinding(Finding{
@@ -402,7 +409,7 @@ func (b *builder) ruleFilters(sourceKey string, ruleIndex int, rule gateway.Rule
 			})
 		}
 	}
-	return redirect, rewrite, ok
+	return redirect, rewrite, cors, ok
 }
 
 // ruleBackends reports whether the backends of a rule carry traffic varco can
