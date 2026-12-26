@@ -243,18 +243,22 @@ func TestGatewayRegexUnsampleable(t *testing.T) {
 
 // TestGatewayFilters covers the filter rows of the ADR 0015 table:
 // RequestRedirect adds a note to the base GET, URLRewrite adds base plus
-// subpath plus a note, and every other rule or backend filter is a
-// VAR-PLAN-0012 finding that skips the whole rule.
+// subpath plus a note, CORS plans every family like a rule without it and is
+// noted, and every other rule or backend filter is a VAR-PLAN-0012 finding
+// that skips the whole rule.
 func TestGatewayFilters(t *testing.T) {
 	redirect := gateway.Filter{Type: "RequestRedirect", RequestRedirect: &gateway.RequestRedirect{StatusCode: 301}}
 	rewrite := gateway.Filter{Type: "URLRewrite", URLRewrite: &gateway.URLRewrite{Path: &gateway.PathModifier{Type: "ReplacePrefixMatch", Value: "/v2"}}}
 	modifier := gateway.Filter{Type: "RequestHeaderModifier", RequestHeaderModifier: &gateway.HeaderModifier{Remove: []string{"x-debug"}}}
+	cors := gateway.Filter{Type: "CORS"}
+	plain := gateway.Rule{Matches: []gateway.Match{pathMatch("PathPrefix", "/promo")}}
 	tests := []struct {
-		name        string
-		rule        gateway.Rule
-		wantCases   bool
-		wantSubpath bool
-		wantNote    string
+		name           string
+		rule           gateway.Rule
+		wantCases      bool
+		wantSubpath    bool
+		wantNote       string
+		sameFamiliesAs *gateway.Rule
 	}{
 		{
 			name:      "RequestRedirect notes the base GET",
@@ -268,6 +272,19 @@ func TestGatewayFilters(t *testing.T) {
 			wantCases:   true,
 			wantSubpath: true,
 			wantNote:    "urlRewrite",
+		},
+		{
+			name:           "CORS plans the same families and notes response comparison",
+			rule:           gateway.Rule{Matches: []gateway.Match{pathMatch("PathPrefix", "/promo")}, Filters: []gateway.Filter{cors}},
+			wantCases:      true,
+			wantSubpath:    true,
+			wantNote:       "CORS response headers are compared by the probe, not derived from the filter",
+			sameFamiliesAs: &plain,
+		},
+		{
+			name:      "CORS with another unsupported filter is skipped",
+			rule:      gateway.Rule{Matches: []gateway.Match{pathMatch("Exact", "/promo")}, Filters: []gateway.Filter{cors, modifier}},
+			wantCases: false,
 		},
 		{
 			name:      "RequestHeaderModifier is unsupported",
@@ -304,6 +321,18 @@ func TestGatewayFilters(t *testing.T) {
 					}
 					if !found {
 						t.Fatalf("no case note contains %q", test.wantNote)
+					}
+				}
+				if test.sameFamiliesAs != nil {
+					other := plan.Build(nil, plan.Options{GatewayResources: []gateway.Resource{routeResource("route", &gateway.HTTPRoute{Hostnames: []string{"app.example.com"}, Rules: []gateway.Rule{*test.sameFamiliesAs}})}})
+					got, want := familySet(cases), familySet(routeCases(other))
+					if len(got) != len(want) {
+						t.Fatalf("families = %v, want %v", got, want)
+					}
+					for family := range want {
+						if !got[family] {
+							t.Fatalf("families = %v, want %v", got, want)
+						}
 					}
 				}
 				return
