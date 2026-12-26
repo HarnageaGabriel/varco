@@ -4,6 +4,23 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+Gateway API release. varco now reads the output of ingress2gateway, so the same checks that prove a new ingress controller answers like ingress-nginx also prove a migration to Gateway API. Ingress-only plans change only where a regex path is now sampled or refused (see Added and Changed) and where a `GRPCRoute`, `TCPRoute`, `TLSRoute` or `UDPRoute` sits beside the Ingress, which adds a `VAR-PLAN-0012` warning.
+
+### Added
+
+- `varco plan -f` and `varco run -f` accept `gateway.networking.k8s.io/v1` `HTTPRoute` and `Gateway` manifests, alone or mixed with Ingress, so the output of `ingress2gateway print` can be verified against the old controller. A route case equal to an Ingress case is dropped in favor of the Ingress case. `--ingress-class` applies to Ingress only, and `--from-cluster` does not read Gateway API resources.
+- Add the finding `VAR-PLAN-0012` for Gateway API input varco does not plan: other route kinds (`GRPCRoute`, `TCPRoute`, `TLSRoute`, `UDPRoute`, reported as warnings), unsupported filters, matches and listeners. A `v1beta1` `HTTPRoute` or `Gateway` is refused with `VAR-PLAN-0003`.
+- Plan an `HTTPRoute` rule that carries a `CORS` filter like a rule without it, so the route that ingress2gateway generates for `enable-cors` is covered.
+- Sample the regular expression paths that ingress2gateway generates: a leading `(?i)` and a trailing `.*`, for Ingress input too (for example `(?i)/health.*` plans `/health` instead of `VAR-PLAN-0002`).
+- Add the guide [docs/ingress2gateway.md](docs/ingress2gateway.md), tested against ingress2gateway v1.2.0.
+
+### Changed
+
+- A regex path such as `/api/(/|$)` or `/foo/(/|$)(.*)`, whose literal ends in a slash before a group suffix, is no longer sampled and is reported as `VAR-PLAN-0002`: the sample it produced did not match the regex.
+- The inline CI example refuses an archive without its checksum line and checks that the attestation comes from the release workflow at the release tag.
+
 ## [0.1.4] - 2026-12-13
 
 Silent-failure release. varco now looks at the behaviors that usually break unnoticed in an ingress-nginx migration: WebSocket upgrades, one-sided timeouts and TLS handshake failures, actual-request CORS, caching headers and the certificate chain. Verdict change to note: some runs that were EQUIVALENT or INCONCLUSIVE can now be DIFFERENT (see Changed), and plans contain more cases.
@@ -124,7 +141,8 @@ The first pre-alpha release of varco; command output formats, JSON schemas and f
 - Harden `varco diff` request handling: request targets are sent verbatim (no re-escaping of `%2F`, `?`, `//`), probes ignore proxies, do not decompress, accept TLS 1.0+, hash the whole body, and refuse CR/LF/control bytes, invalid header names/values, `Host`/`Content-Length`/`Transfer-Encoding`/`Trailer`/`Connection` headers and more credential headers (`X-Api-Key`, `X-Auth-Token`, `Private-Token`, `Api-Key`).
 - Harden `varco diff` response probing: cap header blocks at 64 KiB, skip up to eight informational responses, capture trailers, default non-positive probe timeouts to 10 seconds, and cap body hashing at a configurable 256 MiB default. SNI now defaults without the Host port and rejects port-bearing values; invalid paths are redacted in errors, and cancellation takes precedence over probe failures.
 
-[Unreleased]: https://github.com/HarnageaGabriel/varco/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/HarnageaGabriel/varco/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/HarnageaGabriel/varco/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/HarnageaGabriel/varco/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/HarnageaGabriel/varco/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/HarnageaGabriel/varco/compare/v0.1.1...v0.1.2
