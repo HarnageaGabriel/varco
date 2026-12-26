@@ -16,9 +16,10 @@ var update = flag.Bool("update", false, "update golden files")
 // <name>.golden.json next to it holding the parsed resources.
 //
 // Sources: the Gateway API v1 specification
-// (https://gateway-api.sigs.k8s.io/reference/spec/). VERIFY: the expectations
-// are written from the spec, not captured from real ingress2gateway output
-// (ingress2gateway is not available offline).
+// (https://gateway-api.sigs.k8s.io/reference/spec/) for the hand-written
+// fixtures; the i2g-* files are unedited output captured from ingress2gateway
+// v1.2.0. VERIFY: the hand-written expectations are written from the spec, not
+// captured from real ingress2gateway output.
 func goldenInputs() []string {
 	return []string{
 		"httproute.yaml",
@@ -26,6 +27,10 @@ func goldenInputs() []string {
 		"list.yaml",
 		"stream.yaml",
 		"mixed.yaml",
+		"i2g-app-root-redirect.yaml",
+		"i2g-class-filter.yaml",
+		"i2g-multi-regex-host.yaml",
+		"i2g-rewrite-cors.yaml",
 	}
 }
 
@@ -115,12 +120,16 @@ func TestGoldenResourcesAreNotEmpty(t *testing.T) {
 
 // TestGoldenResourcesCiteTheirSource keeps the source visible in each fixture:
 // every input file names the Gateway API specification and marks the
-// expectations as not yet captured from real ingress2gateway output.
+// expectations as not yet captured from real ingress2gateway output. A file
+// captured from real ingress2gateway output carries that marker instead.
 func TestGoldenResourcesCiteTheirSource(t *testing.T) {
 	for _, input := range goldenInputs() {
 		content, err := os.ReadFile(filepath.Join("testdata", input))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if bytes.Contains(content, []byte("# Captured with ingress2gateway")) {
+			continue
 		}
 		if !bytes.Contains(content, []byte("https://gateway-api.sigs.k8s.io/reference/spec/")) {
 			t.Fatalf("%s does not cite the Gateway API specification", input)

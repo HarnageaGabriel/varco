@@ -1,0 +1,96 @@
+{
+  "resources": [
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "Gateway",
+      "namespace": "shop",
+      "name": "nginx",
+      "gateway": {
+        "className": "nginx",
+        "listeners": [
+          {
+            "name": "class-checkout-example-com-http",
+            "hostname": "class-checkout.example.com",
+            "port": 80,
+            "protocol": "HTTP"
+          },
+          {
+            "name": "class-legacy-example-com-http",
+            "hostname": "class-legacy.example.com",
+            "port": 80,
+            "protocol": "HTTP"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "HTTPRoute",
+      "namespace": "shop",
+      "name": "legacy-class-legacy-example-com",
+      "httpRoute": {
+        "hostnames": [
+          "class-legacy.example.com"
+        ],
+        "parentRefs": [
+          {
+            "name": "nginx"
+          }
+        ],
+        "rules": [
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "PathPrefix",
+                  "value": "/legacy"
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "legacy",
+                "port": 8080
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "HTTPRoute",
+      "namespace": "shop",
+      "name": "checkout-class-checkout-example-com",
+      "httpRoute": {
+        "hostnames": [
+          "class-checkout.example.com"
+        ],
+        "parentRefs": [
+          {
+            "name": "nginx"
+          }
+        ],
+        "rules": [
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "PathPrefix",
+                  "value": "/checkout"
+                }
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "checkout",
+                "port": 8080
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "skipped": []
+}

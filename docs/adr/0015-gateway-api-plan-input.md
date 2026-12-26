@@ -142,3 +142,35 @@ against real output before golden fixtures are committed.
 
 - GitHub issue #123, `task: record ADR for Gateway API plan input`.
 - Investigation of 2026-12-13.
+
+## Addendum (2026-12-26)
+
+The open verification above is closed against `ingress2gateway` v1.2.0
+(released 2026-07-07), invoked from a local file with no cluster:
+
+```sh
+ingress2gateway print --providers=ingress-nginx --input-file=./ingress.yaml > gateway.yaml
+```
+
+Output is multi-document YAML on stdout with warnings and errors as coloured
+text on stderr; `--input-file` is repeatable and takes files, not directories,
+`-o yaml|json` picks the format, and `--ingress-nginx-ingress-class` defaults to
+`nginx`. With the `ingress-nginx` provider the emitted kinds are `Gateway`
+(named after the ingress class, one listener per host and scheme),
+`HTTPRoute`, `GRPCRoute` (backend-protocol GRPC), `TLSRoute` (ssl-passthrough)
+and `BackendTLSPolicy` (proxy-ssl-\*), all `gateway.networking.k8s.io/v1`. No
+`ReferenceGrant` is emitted by this provider. varco plans `Gateway` and
+`HTTPRoute`; the other kinds are reported as `VAR-PLAN-0012`. Annotations are
+not copied, and a wildcard host made the tool exit 1 with no output in
+`testdata/plan/wildcard-unsupported.yaml`.
+
+Real captured output, unedited, is committed under
+`internal/gateway/testdata/i2g-*.yaml` (class-filter, app-root-redirect,
+rewrite-cors, multi-regex-host) with goldens. On those fixtures the combined
+Ingress + converted plan is identical to the Ingress-only plan for
+class-filter, app-root-redirect and rewrite-cors (61, 19 and 21 cases). From
+the converted output alone the plan carried findings, not errors: a `CORS`
+filter skipped with `VAR-PLAN-0012` (issue #143), an unsamplable regex path
+with `VAR-PLAN-0002` (issue #144), and an `HTTPRoute` without hostnames
+needing `--default-host` (`VAR-PLAN-0005`). The guide in
+[`docs/ingress2gateway.md`](../ingress2gateway.md) records the flow.

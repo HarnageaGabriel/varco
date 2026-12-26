@@ -1,0 +1,110 @@
+{
+  "resources": [
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "Gateway",
+      "namespace": "web",
+      "name": "nginx",
+      "gateway": {
+        "className": "nginx",
+        "listeners": [
+          {
+            "name": "www-example-org-http",
+            "hostname": "www.example.org",
+            "port": 80,
+            "protocol": "HTTP"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "HTTPRoute",
+      "namespace": "web",
+      "name": "marketing-www-example-org",
+      "httpRoute": {
+        "hostnames": [
+          "www.example.org"
+        ],
+        "parentRefs": [
+          {
+            "name": "nginx"
+          }
+        ],
+        "rules": [
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "PathPrefix",
+                  "value": "/landing"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestRedirect",
+                "requestRedirect": {
+                  "scheme": "https",
+                  "hostname": "www.example.org$request_uri",
+                  "path": {
+                    "type": "ReplaceFullPath",
+                    "value": ""
+                  },
+                  "statusCode": 301
+                }
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "PathPrefix",
+                  "value": "/"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestRedirect",
+                "requestRedirect": {
+                  "scheme": "https",
+                  "hostname": "www.example.org$request_uri",
+                  "path": {
+                    "type": "ReplaceFullPath",
+                    "value": ""
+                  },
+                  "statusCode": 301
+                }
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "Exact",
+                  "value": "/"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "RequestRedirect",
+                "requestRedirect": {
+                  "path": {
+                    "type": "ReplaceFullPath",
+                    "value": ""
+                  },
+                  "statusCode": 302
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "skipped": []
+}

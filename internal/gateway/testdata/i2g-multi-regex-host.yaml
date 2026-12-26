@@ -1,0 +1,125 @@
+# Captured with ingress2gateway v1.2.0 (kubernetes-sigs/ingress2gateway, Windows x86_64 release):
+#   ingress2gateway print --providers=ingress-nginx --input-file=in-multi-regex-host.yaml
+# from testdata/plan/multi-regex-host.yaml. Output unedited below. Captured 2026-12-26.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: nginx
+  namespace: prod
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - hostname: api.example.com
+    name: api-example-com-http
+    port: 80
+    protocol: HTTP
+  - hostname: api.example.com
+    name: api-example-com-https
+    port: 443
+    protocol: HTTPS
+    tls:
+      certificateRefs:
+      - group: ""
+        kind: Secret
+        name: api-example-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: checkout-api-api-example-com
+  namespace: prod
+spec:
+  hostnames:
+  - api.example.com
+  parentRefs:
+  - name: nginx
+    port: 443
+    sectionName: api-example-com-https
+  rules:
+  - backendRefs:
+    - name: checkout
+      port: 80
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)/api/v1/items(/|$)(.*).*
+  - backendRefs:
+    - name: checkout
+      port: 80
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)/health.*
+  - backendRefs:
+    - name: legacy
+      port: 80
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)^/legacy.*
+  - backendRefs:
+    - name: checkout
+      port: 80
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)/header.*
+status:
+  parents: []
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: checkout-api-api-example-com-http
+  namespace: prod
+spec:
+  hostnames:
+  - api.example.com
+  parentRefs:
+  - name: nginx
+    port: 80
+  rules:
+  - filters:
+    - requestRedirect:
+        scheme: https
+        statusCode: 308
+      type: RequestRedirect
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)/api/v1/items(/|$)(.*).*
+  - filters:
+    - requestRedirect:
+        scheme: https
+        statusCode: 308
+      type: RequestRedirect
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)/health.*
+  - filters:
+    - requestRedirect:
+        scheme: https
+        statusCode: 308
+      type: RequestRedirect
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)^/legacy.*
+  - filters:
+    - requestRedirect:
+        scheme: https
+        statusCode: 308
+      type: RequestRedirect
+    matches:
+    - path:
+        type: RegularExpression
+        value: (?i)/header.*
+status:
+  parents: null

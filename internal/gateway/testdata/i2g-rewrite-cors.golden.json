@@ -1,0 +1,82 @@
+{
+  "resources": [
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "Gateway",
+      "namespace": "shop",
+      "name": "nginx",
+      "gateway": {
+        "className": "nginx",
+        "listeners": [
+          {
+            "name": "shop-example-com-http",
+            "hostname": "shop.example.com",
+            "port": 80,
+            "protocol": "HTTP"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "HTTPRoute",
+      "namespace": "shop",
+      "name": "catalog-shop-example-com",
+      "httpRoute": {
+        "hostnames": [
+          "shop.example.com"
+        ],
+        "parentRefs": [
+          {
+            "name": "nginx"
+          }
+        ],
+        "rules": [
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)/catalog(/|$)(.*).*"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "CORS"
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "catalog",
+                "port": 8080
+              }
+            ]
+          },
+          {
+            "matches": [
+              {
+                "path": {
+                  "type": "RegularExpression",
+                  "value": "(?i)/cart.*"
+                }
+              }
+            ],
+            "filters": [
+              {
+                "type": "CORS"
+              }
+            ],
+            "backendRefs": [
+              {
+                "name": "cart",
+                "port": 8080
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "skipped": []
+}

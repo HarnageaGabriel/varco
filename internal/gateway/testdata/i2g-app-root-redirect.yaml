@@ -1,0 +1,70 @@
+# Captured with ingress2gateway v1.2.0 (kubernetes-sigs/ingress2gateway, Windows x86_64 release):
+#   ingress2gateway print --providers=ingress-nginx --input-file=in-app-root-redirect.yaml
+# from testdata/plan/app-root-redirect.yaml. Output unedited below. Captured 2026-12-26.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: nginx
+  namespace: web
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - hostname: www.example.org
+    name: www-example-org-http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    gateway.networking.k8s.io/generator: ingress2gateway-1.2.0
+  name: marketing-www-example-org
+  namespace: web
+spec:
+  hostnames:
+  - www.example.org
+  parentRefs:
+  - name: nginx
+  rules:
+  - filters:
+    - requestRedirect:
+        hostname: www.example.org$request_uri
+        path:
+          replaceFullPath: /
+          type: ReplaceFullPath
+        scheme: https
+        statusCode: 301
+      type: RequestRedirect
+    matches:
+    - path:
+        type: PathPrefix
+        value: /landing
+  - filters:
+    - requestRedirect:
+        hostname: www.example.org$request_uri
+        path:
+          replaceFullPath: /
+          type: ReplaceFullPath
+        scheme: https
+        statusCode: 301
+      type: RequestRedirect
+    matches:
+    - path:
+        type: PathPrefix
+        value: /
+  - filters:
+    - requestRedirect:
+        path:
+          replaceFullPath: /home
+          type: ReplaceFullPath
+        statusCode: 302
+      type: RequestRedirect
+    matches:
+    - path:
+        type: Exact
+        value: /
+status:
+  parents: []
