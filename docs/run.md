@@ -42,7 +42,7 @@ varco run --from-cluster --old 10.0.0.1 --new 10.0.0.2
 | `--old IP` / `--new IP` | the two endpoints; port 80 for `http` cases, 443 for `https` cases. |
 | `--old-http`, `--old-https`, `--new-http`, `--new-https` | per-scheme overrides that accept `IP:port` ([ADR 0004](adr/0004-endpoint-syntax.md)), for NodePort and `kind` setups. |
 | `--exceptions FILE` | accepted-difference policy; see below. |
-| `--format (table\|json)` | output format. Default `table`. |
+| `--format (table\|json\|markdown)` | output format. Default `table`. |
 | `--output FILE` | write the report here instead of stdout. |
 | `--rate R` | maximum requests per second across **both** endpoints. Default 5. |
 | `--concurrency N` | cases probed in parallel. Default 4, allowed 1..64. |
@@ -288,6 +288,34 @@ After a `DIFFERENT` case's difference rows, the table prints one indented line
 per explanation in the form `why: <summary>  fix: <fix>  see: <source>`. JSON
 uses the additive `explanations` array on that case, with `schema_version`
 unchanged.
+
+`--format markdown` writes a short GitHub-flavoured Markdown summary: a
+`## varco: <VERDICT>` heading, a coverage table (`planned`, `executed`,
+`equivalent`, `different`, `inconclusive`, `skipped`), a table of the
+non-equivalent cases (`host`, `method`, `path`, `family`, `field`, `old`, `new`
+and the accepted exception id) capped at 50 rows, then `and N more cases; see
+the JSON report.`, the plan warnings and unsupported findings as bullets, and a
+trailing `varco <version>` line. Every value is redacted and control-escaped
+like the table output, then Markdown-escaped so a hostile server or manifest
+cannot inject table cells, links, images, autolinks, mentions, issue references
+or HTML into a job summary.
+
+For GitHub Actions, write the report to a file and append it to
+`$GITHUB_STEP_SUMMARY`:
+
+```yaml
+      - name: Write the Markdown job summary
+        if: always()
+        run: |
+          code=0
+          varco run --plan plan.json --old 10.0.0.1 --new 10.0.0.2 \
+            --format markdown --output report.md || code=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+```
+
+`varco run` exits `1` on `DIFFERENT`, so `|| code=$?` lets the summary step run
+and the final `exit "$code"` still fails the job on a non-`EQUIVALENT` verdict.
 
 Skipped cases (a cancelled run, or one dropped by `--max-requests`) are
 `INCONCLUSIVE` with the error `cancelled` or `budget`. Both endpoints are always

@@ -1,0 +1,13 @@
+## varco: DIFFERENT
+
+| planned | executed | equivalent | different | inconclusive | skipped |
+|---|---|---|---|---|---|
+| 1 | 1 | 0 | 1 | 0 | 0 |
+
+| host | method | path | family | field | old | new | exception |
+|---|---|---|---|---|---|---|---|
+| evil.example.com\|\`\<script\> | GET | /evil\|\`\<script\>\` \[x\](http\://evil) \!\[i\](http\://evil) \@user \#1 line2 line3/long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value- | base | header.x-evil | evil\|\`\<script\>\` \[x\](http\://evil) \!\[i\](http\://evil) \@user \#1 line2 line3 | long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value- | - |
+| evil.example.com\|\`\<script\> | GET | /evil\|\`\<script\>\` \[x\](http\://evil) \!\[i\](http\://evil) \@user \#1 line2 line3/long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value-long-value- | base | status | 200 | 404 | - |
+
+- VAR-PLAN-0001 api ann\|\`: evil\|\`\<script\>\` \[x\](http\://evil) \!\[i\](http\://evil) \@user \#1 line2 line3
+- VAR-PLAN-0004 evil\|\`: evil\|\`\<script\>\` \[x\](http\://evil) \!\[i\](http\://evil) \@user \#1 line2 line3

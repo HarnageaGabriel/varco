@@ -1,0 +1,60 @@
+## varco: DIFFERENT
+
+| planned | executed | equivalent | different | inconclusive | skipped |
+|---|---|---|---|---|---|
+| 60 | 60 | 0 | 60 | 0 | 0 |
+
+| host | method | path | family | field | old | new | exception |
+|---|---|---|---|---|---|---|---|
+| app-0000.example.com | GET | /svc-0000 | base | status | 200 | 404 | - |
+| app-0001.example.com | GET | /svc-0001 | base | status | 200 | 404 | - |
+| app-0002.example.com | GET | /svc-0002 | base | status | 200 | 404 | - |
+| app-0003.example.com | GET | /svc-0003 | base | status | 200 | 404 | - |
+| app-0004.example.com | GET | /svc-0004 | base | status | 200 | 404 | - |
+| app-0005.example.com | GET | /svc-0005 | base | status | 200 | 404 | - |
+| app-0006.example.com | GET | /svc-0006 | base | status | 200 | 404 | - |
+| app-0007.example.com | GET | /svc-0007 | base | status | 200 | 404 | - |
+| app-0008.example.com | GET | /svc-0008 | base | status | 200 | 404 | - |
+| app-0009.example.com | GET | /svc-0009 | base | status | 200 | 404 | - |
+| app-0010.example.com | GET | /svc-0010 | base | status | 200 | 404 | - |
+| app-0011.example.com | GET | /svc-0011 | base | status | 200 | 404 | - |
+| app-0012.example.com | GET | /svc-0012 | base | status | 200 | 404 | - |
+| app-0013.example.com | GET | /svc-0013 | base | status | 200 | 404 | - |
+| app-0014.example.com | GET | /svc-0014 | base | status | 200 | 404 | - |
+| app-0015.example.com | GET | /svc-0015 | base | status | 200 | 404 | - |
+| app-0016.example.com | GET | /svc-0016 | base | status | 200 | 404 | - |
+| app-0017.example.com | GET | /svc-0017 | base | status | 200 | 404 | - |
+| app-0018.example.com | GET | /svc-0018 | base | status | 200 | 404 | - |
+| app-0019.example.com | GET | /svc-0019 | base | status | 200 | 404 | - |
+| app-0020.example.com | GET | /svc-0020 | base | status | 200 | 404 | - |
+| app-0021.example.com | GET | /svc-0021 | base | status | 200 | 404 | - |
+| app-0022.example.com | GET | /svc-0022 | base | status | 200 | 404 | - |
+| app-0023.example.com | GET | /svc-0023 | base | status | 200 | 404 | - |
+| app-0024.example.com | GET | /svc-0024 | base | status | 200 | 404 | - |
+| app-0025.example.com | GET | /svc-0025 | base | status | 200 | 404 | - |
+| app-0026.example.com | GET | /svc-0026 | base | status | 200 | 404 | - |
+| app-0027.example.com | GET | /svc-0027 | base | status | 200 | 404 | - |
+| app-0028.example.com | GET | /svc-0028 | base | status | 200 | 404 | - |
+| app-0029.example.com | GET | /svc-0029 | base | status | 200 | 404 | - |
+| app-0030.example.com | GET | /svc-0030 | base | status | 200 | 404 | - |
+| app-0031.example.com | GET | /svc-0031 | base | status | 200 | 404 | - |
+| app-0032.example.com | GET | /svc-0032 | base | status | 200 | 404 | - |
+| app-0033.example.com | GET | /svc-0033 | base | status | 200 | 404 | - |
+| app-0034.example.com | GET | /svc-0034 | base | status | 200 | 404 | - |
+| app-0035.example.com | GET | /svc-0035 | base | status | 200 | 404 | - |
+| app-0036.example.com | GET | /svc-0036 | base | status | 200 | 404 | - |
+| app-0037.example.com | GET | /svc-0037 | base | status | 200 | 404 | - |
+| app-0038.example.com | GET | /svc-0038 | base | status | 200 | 404 | - |
+| app-0039.example.com | GET | /svc-0039 | base | status | 200 | 404 | - |
+| app-0040.example.com | GET | /svc-0040 | base | status | 200 | 404 | - |
+| app-0041.example.com | GET | /svc-0041 | base | status | 200 | 404 | - |
+| app-0042.example.com | GET | /svc-0042 | base | status | 200 | 404 | - |
+| app-0043.example.com | GET | /svc-0043 | base | status | 200 | 404 | - |
+| app-0044.example.com | GET | /svc-0044 | base | status | 200 | 404 | - |
+| app-0045.example.com | GET | /svc-0045 | base | status | 200 | 404 | - |
+| app-0046.example.com | GET | /svc-0046 | base | status | 200 | 404 | - |
+| app-0047.example.com | GET | /svc-0047 | base | status | 200 | 404 | - |
+| app-0048.example.com | GET | /svc-0048 | base | status | 200 | 404 | - |
+| app-0049.example.com | GET | /svc-0049 | base | status | 200 | 404 | - |
+
+and 10 more cases; see the JSON report.

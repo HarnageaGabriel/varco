@@ -1,0 +1,20 @@
+## varco: DIFFERENT
+
+| planned | executed | equivalent | different | inconclusive | skipped |
+|---|---|---|---|---|---|
+| 3 | 3 | 1 | 1 | 1 | 0 |
+
+| host | method | path | family | field | old | new | exception |
+|---|---|---|---|---|---|---|---|
+| api.example.com | GET | /cb | case-flip | status | 200 | 404 | - |
+| api.example.com | GET | /cb | case-flip | header.location | https\://api.example.com/cb?code=REDACTED | https\://api.example.com/cb?code=REDACTED (query values differ) | - |
+| api.example.com | GET | /cb | case-flip | header.content-encoding | gzip | br | compression |
+| api.example.com | GET | /cb | case-flip | header.etag | v1 | v2 | auto:unstable |
+| api.example.com | GET | /cb | case-flip | body | sha256=aaaaaaaaaaaa size=1234 | sha256=bbbbbbbbbbbb size=1234 | - |
+| api.example.com | GET | /cb | base | - | - | - | - |
+
+- VAR-PLAN-0001 api nginx.ingress.kubernetes.io/proxy-read-timeout: timeouts are not observable black-box
+- VAR-PLAN-0004 web: wildcard host sampled as varco-probe.example.com
+- VAR-PLAN-0011 admin: Ingress class traefik does not match requested class nginx
+
+varco dev
