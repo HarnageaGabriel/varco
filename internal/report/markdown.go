@@ -15,12 +15,14 @@ const markdownRowLimit = 50
 
 // RunMarkdown writes the run report as a GitHub-flavoured Markdown summary: a
 // verdict heading, a coverage table, a capped table of non-equivalent cases,
-// and the plan findings as bullets. Every value comes from a probed server or
-// a manifest, so it is redacted and control-escaped like the table output,
-// then Markdown-escaped for a table cell (docs/adr/0006-redaction.md).
+// and the plan findings as bullets. Every remote value comes from a probed
+// server or a manifest, so it is redacted and control-escaped like the table
+// output, then rendered as an inline code span so GitHub cannot autolink,
+// mention, render math or emoji, or inject HTML from it
+// (docs/adr/0006-redaction.md).
 func RunMarkdown(w io.Writer, report model.RunReport, options Options) error {
 	var out strings.Builder
-	fmt.Fprintf(&out, "## varco: %s\n\n", markdownCell(string(report.Verdict)))
+	fmt.Fprintf(&out, "## varco: %s\n\n", string(report.Verdict))
 	out.WriteString("| planned | executed | equivalent | different | inconclusive | skipped |\n")
 	out.WriteString("|---|---|---|---|---|---|\n")
 	fmt.Fprintf(&out, "| %d | %d | %d | %d | %d | %d |\n",
@@ -51,15 +53,15 @@ func RunMarkdown(w io.Writer, report model.RunReport, options Options) error {
 		}
 	}
 	if report.Run != nil {
-		fmt.Fprintf(&out, "\nvarco %s\n", markdownCell(report.Run.Tool.Version))
+		fmt.Fprintf(&out, "\nvarco %s\n", report.Run.Tool.Version)
 	}
 	_, err := io.WriteString(w, out.String())
 	return err
 }
 
 // markdownCaseRows returns the rows of the non-equivalent case table, with
-// every cell already redacted and escaped. body values are shortened exactly
-// like the table format.
+// every remote cell already redacted and wrapped as code. body values are
+// shortened exactly like the table format.
 func markdownCaseRows(report model.RunReport, options Options) [][]string {
 	var rows [][]string
 	for _, evaluation := range reportableCases(report) {
@@ -82,58 +84,73 @@ func markdownCaseRows(report model.RunReport, options Options) [][]string {
 
 func markdownRow(evaluation model.Evaluation, field, oldValue, newValue, exception string) []string {
 	return []string{
-		markdownCell(evaluation.Host),
-		markdownCell(evaluation.Method),
-		markdownCell(evaluation.Path),
-		markdownCell(evaluation.Family),
-		markdownCell(field),
-		markdownCell(oldValue),
-		markdownCell(newValue),
-		markdownCell(exception),
+		markdownCode(evaluation.Host),
+		markdownCode(evaluation.Method),
+		markdownCode(evaluation.Path),
+		markdownCode(evaluation.Family),
+		markdownCode(field),
+		markdownCode(oldValue),
+		markdownCode(newValue),
+		markdownCode(exception),
 	}
 }
 
 // markdownFindings renders the unsupported findings and warnings the table
-// format reports, one escaped bullet per entry.
+// format reports, one code-spanned bullet per entry.
 func markdownFindings(report model.RunReport) []string {
 	lines := make([]string, 0, len(report.Unsupported)+len(report.Warnings))
 	for _, finding := range report.Unsupported {
-		lines = append(lines, markdownCell(fmt.Sprintf("%s %s %s: %s", finding.Code, finding.Ingress, findingTarget(finding), finding.Message)))
+		lines = append(lines, markdownCode(fmt.Sprintf("%s %s %s: %s", finding.Code, finding.Ingress, findingTarget(finding), finding.Message)))
 	}
 	for _, warning := range sortedWarnings(report.Warnings) {
-		lines = append(lines, markdownCell(fmt.Sprintf("%s %s: %s", warning.Code, warning.Ingress, warning.Message)))
+		lines = append(lines, markdownCode(fmt.Sprintf("%s %s: %s", warning.Code, warning.Ingress, warning.Message)))
 	}
 	return lines
 }
 
-// markdownCell escapes one remote value for a Markdown table cell. Newlines
-// and carriage returns become spaces first so a value cannot end the row;
-// safeCell then escapes control bytes and invalid UTF-8 (ADR 0006). Markdown
-// table, code, HTML, link, image, emphasis, autolink, mention and
-// issue-reference syntax is backslash-escaped. An empty value renders as a dash.
-func markdownCell(value string) string {
+// markdownCode renders one remote value as an inline code span. Newlines and
+// carriage returns become spaces first so a value cannot end a table row;
+// safeCell then escapes control bytes and invalid UTF-8 (ADR 0006) and bidi
+// and zero-width characters become visible \uXXXX escapes. The fence is one
+// backtick longer than the longest run in the value, a value that starts or
+// ends with a backtick gets padding spaces inside the fence, and pipes are
+// escaped for GFM table cells. An empty value renders as a dash.
+func markdownCode(value string) string {
 	value = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(value)
 	value = safeCell(value)
 	if value == "" {
 		return "-"
 	}
-	var out strings.Builder
-	out.Grow(len(value))
-	for index := 0; index < len(value); index++ {
-		char := value[index]
+	var escaped strings.Builder
+	for _, char := range value {
 		switch char {
-		case '\\', '`', '|', '<', '>', '&', '[', ']', '!', '*', '_', '~', '@', '#':
-			out.WriteByte('\\')
-		case ':':
-			if strings.HasPrefix(value[index+1:], "//") {
-				out.WriteByte('\\')
-			}
-		case '.':
-			if index >= 3 && strings.EqualFold(value[index-3:index], "www") {
-				out.WriteByte('\\')
-			}
+		case '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
+			'\u2066', '\u2067', '\u2068', '\u2069',
+			'\u200b', '\u200c', '\u200d', '\u2060', '\ufeff':
+			fmt.Fprintf(&escaped, `\u%04X`, char)
+		default:
+			escaped.WriteRune(char)
 		}
-		out.WriteByte(char)
 	}
-	return out.String()
+	body := strings.ReplaceAll(escaped.String(), "|", `\|`)
+	fence := strings.Repeat("`", 1+longestBacktickRun(body))
+	if strings.HasPrefix(body, "`") || strings.HasSuffix(body, "`") {
+		body = " " + body + " "
+	}
+	return fence + body + fence
+}
+
+func longestBacktickRun(value string) int {
+	longest, run := 0, 0
+	for index := 0; index < len(value); index++ {
+		if value[index] == '`' {
+			run++
+			if run > longest {
+				longest = run
+			}
+		} else {
+			run = 0
+		}
+	}
+	return longest
 }

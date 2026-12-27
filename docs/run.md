@@ -295,9 +295,11 @@ unchanged.
 non-equivalent cases (`host`, `method`, `path`, `family`, `field`, `old`, `new`
 and the accepted exception id) capped at 50 rows, then `and N more cases; see
 the JSON report.`, the plan warnings and unsupported findings as bullets, and a
-trailing `varco <version>` line. Every value is redacted and control-escaped
-like the table output, then Markdown-escaped so a hostile server or manifest
-cannot inject table cells, links, images, autolinks, mentions, issue references
+trailing `varco <version>` line. Every remote value is redacted and
+control-escaped like the table output, then shown as an inline code span (with
+bidi and zero-width characters shown as literal `\uXXXX` escapes and pipes
+escaped inside table cells), so a hostile server or manifest cannot inject
+table cells, links, images, autolinks, mentions, issue references, math, emoji
 or HTML into a job summary.
 
 For GitHub Actions, write the report to a file and append it to

@@ -65,39 +65,42 @@ func hostileMarkdownReport() model.RunReport {
 	}
 }
 
-func TestMarkdownCellEscapes(t *testing.T) {
+func TestMarkdownCode(t *testing.T) {
 	tests := []struct {
 		name  string
 		value string
 		want  string
 	}{
 		{"empty", "", "-"},
-		{"plain", "plain text", "plain text"},
-		{"non ascii", "grüße 日本語", "grüße 日本語"},
-		{"pipe", "a|b", `a\|b`},
-		{"backslash", `a\b`, `a\\b`},
-		{"backtick", "a`b", "a\\`b"},
-		{"html", "<script>", `\<script\>`},
-		{"ampersand", "a&b", `a\&b`},
-		{"brackets and bang", "[x]![y]", `\[x\]\!\[y\]`},
-		{"emphasis", "*a*_b_~c~", `\*a\*\_b\_\~c\~`},
-		{"mention", "@user", `\@user`},
-		{"issue ref", "#123", `\#123`},
-		{"http autolink", "http://evil", `http\://evil`},
-		{"https autolink", "https://evil", `https\://evil`},
-		{"www autolink", "www.evil", `www\.evil`},
-		{"www upper", "WWW.evil", `WWW\.evil`},
-		{"link and image", "[x](http://evil) ![i](http://evil)", `\[x\](http\://evil) \!\[i\](http\://evil)`},
-		{"newline", "a\nb", "a b"},
-		{"crlf", "a\r\nb", "a b"},
-		{"cr", "a\rb", "a b"},
-		{"control and invalid utf8", "a\x1b[31m\xffb", `a\\x1b\[31m\\xffb`},
-		{"tab", "a\tb", `a\\x09b`},
+		{"plain", "plain text", "`plain text`"},
+		{"non ascii", "grüße 日本語", "`grüße 日本語`"},
+		{"pipe", "a|b", "`a\\|b`"},
+		{"one backtick", "a`b", "``a`b``"},
+		{"three backticks", "a```b", "````a```b````"},
+		{"leading and trailing backtick", "`a`", "`` `a` ``"},
+		{"mention", "@octocat", "`@octocat`"},
+		{"issue ref", "#123", "`#123`"},
+		{"cross repo ref", "GH-123", "`GH-123`"},
+		{"email", "user@example.com", "`user@example.com`"},
+		{"math", "$x^2$", "`$x^2$`"},
+		{"emoji", ":shipit:", "`:shipit:`"},
+		{"link", "[x](http://evil)", "`[x](http://evil)`"},
+		{"image", "![i](http://evil)", "`![i](http://evil)`"},
+		{"html", "<script>", "`<script>`"},
+		{"entity", "&amp;", "`&amp;`"},
+		{"trailing backslash", `a\`, "`a\\`"},
+		{"bidi override", "a\u202eb", "`a\\u202Eb`"},
+		{"zero width space", "a\u200bb", "`a\\u200Bb`"},
+		{"tab", "a\tb", "`a\\x09b`"},
+		{"invalid utf8", "a\xffb", "`a\\xffb`"},
+		{"newline", "a\nb", "`a b`"},
+		{"crlf", "a\r\nb", "`a b`"},
+		{"cr", "a\rb", "`a b`"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := markdownCell(test.value); got != test.want {
-				t.Fatalf("markdownCell(%q) = %q, want %q", test.value, got, test.want)
+			if got := markdownCode(test.value); got != test.want {
+				t.Fatalf("markdownCode(%q) = %q, want %q", test.value, got, test.want)
 			}
 		})
 	}
@@ -195,14 +198,15 @@ func TestRunMarkdownHostileInert(t *testing.T) {
 	}
 	output := buffer.String()
 	assertNoControlBytes(t, "markdown", output)
-	for _, raw := range []string{"<script>", "[x](http://evil)", "![i](http://evil)", " @user", " #1", "\r"} {
-		if strings.Contains(output, raw) {
-			t.Fatalf("hostile markdown carries raw %q:\n%s", raw, output)
-		}
-	}
-	for _, escaped := range []string{`\|`, "\\`", `\<script\>`, `\[x\](http\://evil)`, `\!\[i\](http\://evil)`, `\@user`, `\#1`} {
-		if !strings.Contains(output, escaped) {
-			t.Fatalf("hostile markdown does not show escape %q:\n%s", escaped, output)
+	for _, wrapped := range []string{
+		"``evil\\|`<script>` [x](http://evil) ![i](http://evil) @user #1 line2 line3``",
+		"``evil.example.com\\|`<script>``",
+		"``VAR-PLAN-0001 api ann\\|`: evil\\|`<script>` [x](http://evil) ![i](http://evil) @user #1 line2 line3``",
+		"``VAR-PLAN-0004 evil\\|`: evil\\|`<script>` [x](http://evil) ![i](http://evil) @user #1 line2 line3``",
+		"`200`",
+	} {
+		if !strings.Contains(output, wrapped) {
+			t.Fatalf("hostile markdown missing code span %q:\n%s", wrapped, output)
 		}
 	}
 }
