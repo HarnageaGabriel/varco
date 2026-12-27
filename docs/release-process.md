@@ -11,6 +11,10 @@ after a maintainer pushes a matching `vMAJOR.MINOR.PATCH` tag.
    completes as a draft.
 3. Keep every action in `.github/workflows/release.yml` pinned to a full
    commit SHA with a version comment.
+4. After the first image release, check that the
+   `ghcr.io/harnageagabriel/varco` package is linked to this repository and set
+   its visibility to public: a new package is private. Do this before announcing
+   the release.
 
 The workflow uses GitHub's automatically provided `GITHUB_TOKEN` for the draft
 release, checksum signature, and build attestation. No signing private key is
@@ -24,7 +28,13 @@ stored in the repository.
    `[0.1.0] - YYYY-MM-DD`, and commit the release preparation.
 3. Push the annotated tag `v0.1.0`. Do not move or delete a published tag.
 4. Review the workflow's draft release, archives, checksums,
-   `checksums.txt.sigstore.json`, SBOMs and attestations.
+   `checksums.txt.sigstore.json`, SBOMs, attestations, and the
+   `ghcr.io/harnageagabriel/varco:VERSION` multi-architecture manifest.
+   The image is pushed during the build, before it is signed and before the
+   Reproducibility job, and does not wait for the draft to be published. If the
+   workflow fails after the push, delete that package version.
+   The image is signed by digest and contains an attached SBOM; it is published
+   only under its release version, with no `latest` tag.
 5. After the draft assets exist, replace every placeholder hash value in
    `.krew.yaml` with the corresponding hash from `checksums.txt`, then commit
    and publish the Krew index manifest. Done for v0.1.0: every hash is filled
@@ -70,6 +80,7 @@ Confirm the reported version matches the tag:
 varco version
 gh release view v0.1.0 --repo HarnageaGabriel/varco
 gh attestation verify varco_0.1.0_linux_amd64.tar.gz --repo HarnageaGabriel/varco
+gh attestation verify oci://ghcr.io/harnageagabriel/varco:0.4.0 --repo HarnageaGabriel/varco
 ```
 
 ## Verify reproducibility

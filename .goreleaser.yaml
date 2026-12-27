@@ -44,6 +44,26 @@ checksum:
 sboms:
   - artifacts: archive
 
+dockers_v2:
+  - id: varco
+    ids: [varco]
+    extra_files:
+      - LICENSE
+      - NOTICE
+      - THIRD_PARTY_LICENSES
+    images:
+      - ghcr.io/harnageagabriel/varco
+    tags:
+      - "{{ .Version }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    sbom: true
+    annotations:
+      org.opencontainers.image.source: "{{ .GitURL }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+
 signs:
   - cmd: cosign
     artifacts: checksum
