@@ -24,6 +24,7 @@ See [exit codes](../exit-codes.md) for the process exit codes varco returns.
 
 ## See also
 
+- [varco completion](completion.md)
 - [varco diff](diff.md)
 - [varco plan](plan.md)
 - [varco run](run.md)

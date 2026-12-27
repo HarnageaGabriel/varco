@@ -8,6 +8,7 @@ Every page here is generated from the help of the real `varco` command, so the f
 
 | Command | Description | Reference |
 |---|---|---|
+| `varco completion` | print a shell completion script | [completion](completion.md) |
 | `varco diff` | compare two endpoints | [diff](diff.md) |
 | `varco plan` | derive probe cases from Ingress manifests | [plan](plan.md) |
 | `varco run` | execute a probe plan against two endpoints | [run](run.md) |
@@ -24,6 +25,7 @@ Commands:
   diff       compare two endpoints
   plan       derive probe cases from Ingress manifests
   run        execute a probe plan against two endpoints
+  completion print a shell completion script
 ```
 
 ## Hand-written guides

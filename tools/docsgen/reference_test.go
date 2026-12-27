@@ -322,7 +322,7 @@ func TestCaptureHelpReportsAFailingCommand(t *testing.T) {
 func TestRenderReferenceRejectsACommandWithoutAPage(t *testing.T) {
 	capture := func(args []string) (string, error) {
 		if args[0] == helpCommand {
-			return "Usage: varco <command> [options]\n\nCommands:\n  diff       compare two endpoints\n  plan       derive probe cases from Ingress manifests\n  run        execute a probe plan against two endpoints\n  version    print build version\n  news       a new command\n", nil
+			return "Usage: varco <command> [options]\n\nCommands:\n  completion print a shell completion script\n  diff       compare two endpoints\n  plan       derive probe cases from Ingress manifests\n  run        execute a probe plan against two endpoints\n  version    print build version\n  news       a new command\n", nil
 		}
 		return "Usage of " + args[0] + ":\n", nil
 	}
@@ -341,7 +341,7 @@ func TestRenderReferenceRejectsACommandWithoutAPage(t *testing.T) {
 func TestRenderReferenceRejectsAMissingCommand(t *testing.T) {
 	capture := func(args []string) (string, error) {
 		if args[0] == helpCommand {
-			return "Usage: varco <command> [options]\n\nCommands:\n  diff       compare two endpoints\n", nil
+			return "Usage: varco <command> [options]\n\nCommands:\n  completion print a shell completion script\n  diff       compare two endpoints\n", nil
 		}
 		return "Usage of " + args[0] + ":\n", nil
 	}

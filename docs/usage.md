@@ -10,6 +10,25 @@ All three read only what you pass them; nothing sends traffic without `diff` or 
 
 A step-by-step cutover rehearsal, from two controllers side by side to a green CI run, is in [cookbook.md](cookbook.md).
 
+## Shell completion
+
+`varco completion bash|zsh|fish|powershell` prints a completion script for the
+subcommands and their flags. Install it for your shell:
+
+```sh
+# bash: add to ~/.bashrc
+source <(varco completion bash)
+
+# zsh: write into a directory on your fpath
+varco completion zsh > "${fpath[1]}/_varco"
+
+# fish: add to ~/.config/fish/completions/varco.fish or load directly
+varco completion fish | source
+
+# PowerShell: add to your $PROFILE
+varco completion powershell | Out-String | Invoke-Expression
+```
+
 ## varco plan
 
 Reads Kubernetes Ingress and Gateway API manifests and prints the probe cases `varco run` will execute, plus what varco cannot test. Nothing is sent to the network and no cluster is contacted.

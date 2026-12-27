@@ -31,6 +31,7 @@ Commands:
   diff       compare two endpoints
   plan       derive probe cases from Ingress manifests
   run        execute a probe plan against two endpoints
+  completion print a shell completion script
 `
 
 // Run executes args and returns a documented process exit code. stdin is only
@@ -57,6 +58,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runPlan(args[1:], stdin, stdout, stderr)
 	case "run":
 		return runRun(args[1:], stdin, stdout, stderr)
+	case "completion":
+		return runCompletion(args[1:], stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown subcommand %q\n", args[0])
 		return 2
