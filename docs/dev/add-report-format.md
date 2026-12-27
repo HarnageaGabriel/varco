@@ -220,6 +220,7 @@ machine-readable output:
 |---|---|
 | `varco plan --format json` | [plan.schema.json](../schema/plan.schema.json) |
 | `varco run --format json` | [run-report.schema.json](../schema/run-report.schema.json) |
+| Exceptions file (input to `varco run --exceptions`) | [exceptions.schema.json](../schema/exceptions.schema.json) |
 
 [docs/schema/README.md](../schema/README.md) states the compatibility promise:
 

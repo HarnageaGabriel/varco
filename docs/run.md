@@ -129,7 +129,18 @@ before anything is contacted.
 
 An exceptions file is versioned YAML. Every problem in it is `VAR-CFG-0002`
 (exit 2): unknown keys, a missing or duplicate `id`, a missing `reason`, a bad
-date, or an invalid glob.
+date, or an invalid glob. Its JSON Schema is
+[exceptions.schema.json](schema/exceptions.schema.json). Add the
+`yaml-language-server` comment to the top of the file for editor completion
+and validation:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/HarnageaGabriel/varco/main/docs/schema/exceptions.schema.json
+version: 1
+exceptions:
+  - id: server-header
+    reason: "Envoy sets its own Server header"
+```
 
 ```yaml
 version: 1
