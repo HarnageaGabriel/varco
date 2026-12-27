@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="varco" tests="4" failures="0" errors="0" skipped="0" time="0">
+  <testsuite name="a.example.com" tests="1" failures="0" errors="0" skipped="0" time="0">
+    <testcase classname="a.example.com" name="GET /one [base]" time="0"/>
+  </testsuite>
+  <testsuite name="m.example.com" tests="1" failures="0" errors="0" skipped="0" time="0">
+    <testcase classname="m.example.com" name="GET /one [base]" time="0"/>
+  </testsuite>
+  <testsuite name="z.example.com" tests="2" failures="0" errors="0" skipped="0" time="0">
+    <testcase classname="z.example.com" name="GET /one [base]" time="0"/>
+    <testcase classname="z.example.com" name="GET /two [base]" time="0"/>
+  </testsuite>
+</testsuites>

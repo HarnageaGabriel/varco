@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="varco" tests="2" failures="0" errors="0" skipped="2" time="0">
+  <testsuite name="api.example.com" tests="2" failures="0" errors="0" skipped="2" time="0">
+    <testcase classname="api.example.com" name="GET /a [base]" time="0">
+      <skipped message="cancelled"/>
+    </testcase>
+    <testcase classname="api.example.com" name="GET /b [base]" time="0">
+      <skipped message="budget"/>
+    </testcase>
+  </testsuite>
+</testsuites>

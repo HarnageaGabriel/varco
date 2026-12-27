@@ -42,7 +42,7 @@ varco run --from-cluster --old 10.0.0.1 --new 10.0.0.2
 | `--old IP` / `--new IP` | the two endpoints; port 80 for `http` cases, 443 for `https` cases. |
 | `--old-http`, `--old-https`, `--new-http`, `--new-https` | per-scheme overrides that accept `IP:port` ([ADR 0004](adr/0004-endpoint-syntax.md)), for NodePort and `kind` setups. |
 | `--exceptions FILE` | accepted-difference policy; see below. |
-| `--format (table\|json\|markdown)` | output format. Default `table`. |
+| `--format (table\|json\|markdown\|junit)` | output format. Default `table`. |
 | `--output FILE` | write the report here instead of stdout. |
 | `--rate R` | maximum requests per second across **both** endpoints. Default 5. |
 | `--concurrency N` | cases probed in parallel. Default 4, allowed 1..64. |
@@ -329,6 +329,64 @@ For GitHub Actions, write the report to a file and append it to
 
 `varco run` exits `1` on `DIFFERENT`, so `|| code=$?` lets the summary step run
 and the final `exit "$code"` still fails the job on a non-`EQUIVALENT` verdict.
+
+`--format junit` writes the Jenkins/Ant JUnit XML flavour: a
+`<?xml version="1.0" encoding="UTF-8"?>` declaration, a `<testsuites name="varco">`
+root, one `<testsuite>` per host sorted by host name, and one `<testcase>` per
+case with `classname` set to the host and `name` set to `METHOD path [family]`.
+`time="0"` is fixed and no timestamp or hostname is written, so the output is
+deterministic. An `EQUIVALENT` case is a bare testcase; a `DIFFERENT` case
+carries a `<failure type="DIFFERENT">` listing each unaccepted difference (code,
+field, old, new); an `INCONCLUSIVE` case carries an
+`<error type="INCONCLUSIVE">` with its reason, while cases skipped by a
+cancellation or the request budget (`cancelled`, `budget`) carry
+`<skipped message="..."/>`. Accepted differences are listed in `<system-out>`
+with their exception id and reason and do not fail the case. Plan findings and
+warnings are not test cases and are omitted. Every value is redacted and
+control-escaped like the table output, then XML-escaped (`<`, `&` and invisible
+control bytes as visible `\xNN` text), and `message` attributes are capped at
+200 runes. Suite `name`, testcase `classname` and testcase `name` are capped at
+512 runes; duplicate testcase names within a suite get ` (<case id>)` appended,
+with `#2`, `#3` for repeated ids, and suites group by the escaped host text.
+Each difference `old`/`new` value in a failure or `system-out` body is capped at
+2048 runes with `... (truncated N runes)` appended. A run with zero cases writes a valid document with `tests="0"` and
+no `<testsuite>`. `varco run` still exits `1` on `DIFFERENT` and `3` on
+`INCONCLUSIVE`, so publish the report before failing the step:
+
+GitLab CI:
+
+```yaml
+varco:
+  script:
+    - |
+      code=0
+      varco run --plan plan.json --old 10.0.0.1 --new 10.0.0.2 \
+        --format junit --output report.xml || code=$?
+      exit "$code"
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+```
+
+Jenkins:
+
+```groovy
+pipeline {
+  agent any
+  stages {
+    stage('varco') {
+      steps {
+        script {
+          def code = sh(returnStatus: true, script: 'varco run --plan plan.json --old 10.0.0.1 --new 10.0.0.2 --format junit --output report.xml')
+          junit allowEmptyResults: true, testResults: 'report.xml'
+          if (code != 0) { error "varco exited ${code}" }
+        }
+      }
+    }
+  }
+}
+```
 
 Skipped cases (a cancelled run, or one dropped by `--max-requests`) are
 `INCONCLUSIVE` with the error `cancelled` or `budget`. Both endpoints are always

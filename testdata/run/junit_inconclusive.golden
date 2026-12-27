@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="varco" tests="1" failures="0" errors="1" skipped="0" time="0">
+  <testsuite name="api.example.com" tests="1" failures="0" errors="1" skipped="0" time="0">
+    <testcase classname="api.example.com" name="GET /health [base]" time="0">
+      <error message="VAR-NET-0001: probe refused" type="INCONCLUSIVE">VAR-NET-0001: probe refused</error>
+    </testcase>
+  </testsuite>
+</testsuites>
