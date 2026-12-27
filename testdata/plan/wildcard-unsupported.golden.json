@@ -3,6 +3,168 @@
   "profile": "nginx",
   "cases": [
     {
+      "id": "23e6c4dda051",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "//v0/items/varco-probe",
+      "family": "double-slash",
+      "source": {
+        "ingress": "edge/tricky-regex",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "repeated slashes are normalized or answered with 301 (blog behavior 5); pathType ImplementationSpecific is treated as a Prefix-like match; path \"/v[0-9]{1,3}/items/(.*)\" is a regex and is sampled as \"/v0/items/varco-probe\""
+    },
+    {
+      "id": "ae5634b41c8d",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/V0/ITEMS/VARCO-PROBE",
+      "family": "case-flip",
+      "source": {
+        "ingress": "edge/tricky-regex",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the path looks like a regex, so matching may be case-insensitive (blog behaviors 1 to 3); pathType ImplementationSpecific is treated as a Prefix-like match; path \"/v[0-9]{1,3}/items/(.*)\" is a regex and is sampled as \"/v0/items/varco-probe\""
+    },
+    {
+      "id": "bcf361d48188",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/v0/items/varco-probe",
+      "family": "base",
+      "source": {
+        "ingress": "edge/tricky-regex",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "pathType ImplementationSpecific is treated as a Prefix-like match; path \"/v[0-9]{1,3}/items/(.*)\" is a regex and is sampled as \"/v0/items/varco-probe\""
+    },
+    {
+      "id": "09789c82a983",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/v0/items/varco-probe",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "TRICKY.EXAMPLE.COM"
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the host is case-insensitive (RFC 3986 section 3.2.2); SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "0fe918d38cef",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/v0/items/varco-probe",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "tricky.example.com."
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the trailing dot is the fully-qualified form of the host; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "b143c5003f63",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/v0/items/varco-probe",
+      "headers": [
+        {
+          "name": "Host",
+          "values": [
+            "tricky.example.com:80"
+          ]
+        }
+      ],
+      "family": "host-variant",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the Host header may carry the port (RFC 9110 section 7.2), and this is its explicit default; SNI stays the plain host, so only the Host header differs; the comparison shows whether old and new are equivalent and asserts nothing about which behavior is right"
+    },
+    {
+      "id": "09a4e31bfc8a",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/v0/items/varco-probe",
+      "headers": [
+        {
+          "name": "Connection",
+          "values": [
+            "Upgrade"
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Key",
+          "values": [
+            "dGhlIHNhbXBsZSBub25jZQ=="
+          ]
+        },
+        {
+          "name": "Sec-WebSocket-Version",
+          "values": [
+            "13"
+          ]
+        },
+        {
+          "name": "Upgrade",
+          "values": [
+            "websocket"
+          ]
+        }
+      ],
+      "family": "websocket-handshake",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "the RFC 6455 opening handshake on the smallest planned path of the host; the comparison shows only whether old and new handle the WebSocket upgrade equivalently (RFC 6455 section 1.3)"
+    },
+    {
+      "id": "0eb48aa9b065",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "HEAD",
+      "path": "/v0/items/varco-probe",
+      "family": "head",
+      "source": {
+        "ingress": "varco",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "HEAD on the smallest planned path of the host; the comparison shows only whether old and new handle HEAD equivalently (RFC 9110 section 9.3.2)"
+    },
+    {
       "id": "502eda1f2d03",
       "host": "tricky.example.com",
       "scheme": "http",
@@ -15,6 +177,20 @@
         "path": 0
       },
       "note": "the host declares no Prefix or ImplementationSpecific / path, so an unknown path exercises the default backend"
+    },
+    {
+      "id": "e0ee04e143fb",
+      "host": "tricky.example.com",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/varco/../v0/items/varco-probe",
+      "family": "dot-segments",
+      "source": {
+        "ingress": "edge/tricky-regex",
+        "rule": 0,
+        "path": 0
+      },
+      "note": "dot segments are resolved before matching (blog behavior 5); pathType ImplementationSpecific is treated as a Prefix-like match; path \"/v[0-9]{1,3}/items/(.*)\" is a regex and is sampled as \"/v0/items/varco-probe\""
     },
     {
       "id": "e649bc11988c",
@@ -109,12 +285,6 @@
       "ingress": "edge/wildcard",
       "annotation": "nginx.ingress.kubernetes.io/shield-routing",
       "message": "annotation nginx.ingress.kubernetes.io/shield-routing is unknown to varco; no case is generated from it"
-    },
-    {
-      "code": "VAR-PLAN-0002",
-      "ingress": "edge/tricky-regex",
-      "path": "/v[0-9]{1,3}/items/(.*)",
-      "message": "cannot derive a sample request path from regex \"/v[0-9]{1,3}/items/(.*)\"; varco never guesses a matching path"
     },
     {
       "code": "VAR-PLAN-0005",

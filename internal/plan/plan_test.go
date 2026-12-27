@@ -2,8 +2,10 @@ package plan
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/HarnageaGabriel/varco/internal/diag"
 	"github.com/HarnageaGabriel/varco/internal/ingress"
@@ -450,10 +452,10 @@ func TestBuildRegexSample(t *testing.T) {
 		{path: "/api/.*", wantPath: "/api/varco-probe"},
 		{path: "/api(/.*)", wantPath: "/api/varco-probe"},
 		{path: "/api(.*)", wantPath: "/api/varco-probe"},
-		{path: "/v[0-9]{1,3}/items/(.*)", wantFind: true},
-		{path: "^/a/[0-9]+$", wantFind: true},
-		{path: "/a/[0-9]+", wantFind: true},
-		{path: "/(a|b)", wantFind: true},
+		{path: "/v[0-9]{1,3}/items/(.*)", wantPath: "/v0/items/varco-probe"},
+		{path: "^/a/[0-9]+$", wantPath: "/a/0"},
+		{path: "/a/[0-9]+", wantPath: "/a/0"},
+		{path: "/(a|b)", wantPath: "/a"},
 		{path: "/api/(/|$).*", wantFind: true},
 		{path: "/api//(.*).*", wantFind: true},
 		{path: "/foo/(/|$)(.*)", wantFind: true},
@@ -1173,20 +1175,43 @@ func TestHelpers(t *testing.T) {
 		{pattern: "(?i)/api/v1/items(/|$)(.*).*", want: "/api/v1/items/varco-probe", ok: true},
 		{pattern: "(?i)/catalog(/|$)(.*).*", want: "/catalog/varco-probe", ok: true},
 		{pattern: "(?i)/api(/|$)", want: "/api/varco-probe", ok: true},
-		{pattern: "/[0-9]+", ok: false},
-		{pattern: "/a/[0-9]+", ok: false},
+		{pattern: "/[0-9]+", want: "/0", ok: true},
+		{pattern: "/a/[0-9]+", want: "/a/0", ok: true},
 		{pattern: "plain", ok: false},
-		{pattern: "/(a|b)", ok: false},
-		{pattern: "/(a|b).*", ok: false},
+		{pattern: "/(a|b)", want: "/a", ok: true},
+		{pattern: "/(a|b).*", want: "/a", ok: true},
 		{pattern: "/x/(.*)/$", ok: false},
-		{pattern: "/api((/|$))(.*)", ok: false},
+		{pattern: "/api((/|$))(.*)", want: "/api/varco-probe", ok: true},
 		{pattern: "/api/(?i)foo", ok: false},
 		{pattern: "/a^b", ok: false},
 		{pattern: "/a$/b", ok: false},
 		{pattern: `/api/(.*)/\1`, ok: false},
 		{pattern: `/api/\1.*`, ok: false},
-		{pattern: "/health.*.*", ok: false},
-		{pattern: "/health.?", ok: false},
+		{pattern: "/health.*.*", want: "/health", ok: true},
+		{pattern: "/health.?", want: "/health", ok: true},
+		{pattern: "/api/v[0-9]+/.*", want: "/api/v0/varco-probe", ok: true},
+		{pattern: "/(en|it)/docs", want: "/en/docs", ok: true},
+		{pattern: "/user/[a-z0-9-]+", want: "/user/a", ok: true},
+		{pattern: `/files/.+\.pdf`, want: "/files/a.pdf", ok: true},
+		{pattern: "/v[0-9]{1,2}/items", want: "/v0/items", ok: true},
+		{pattern: "/(a|b)?/x", ok: false},
+		{pattern: `/static/.*\.(js|css)`, want: "/static/.js", ok: true},
+		{pattern: "/a/(?P<n>b)", want: "/a/b", ok: true},
+		{pattern: "/a\\b", ok: false},
+		{pattern: "/(?s)x", ok: false},
+		{pattern: "/[^a-zA-Z0-9._~-]", ok: false},
+		{pattern: "x", ok: false},
+		{pattern: "/" + strings.Repeat("a", 300), ok: false},
+		{pattern: "/a/[.][.]/b", ok: false},
+		{pattern: `/\?`, ok: false},
+		{pattern: `/a\?b`, ok: false},
+		{pattern: `/\x25`, ok: false},
+		{pattern: `/a\;b`, ok: false},
+		{pattern: `/a\#b`, ok: false},
+		{pattern: "/v[0-9]{9}/items", ok: false},
+		{pattern: "/((((((((a{8}){8}){8}){8}){8}){8}){8}){8}){8}", ok: false},
+		{pattern: "/" + strings.Repeat("(", 100) + "a" + strings.Repeat(")", 100), ok: false},
+		{pattern: "/" + strings.Repeat("a", 599), ok: false},
 	}
 	for _, test := range regexSamples {
 		got, ok := regexSample(test.pattern)
@@ -1239,6 +1264,95 @@ func TestHelpers(t *testing.T) {
 	}
 	if !containsRegexMeta("/a[0-9]") || containsRegexMeta("/a-b_c") {
 		t.Fatal("containsRegexMeta misclassifies a path")
+	}
+}
+
+func FuzzRegexSample(f *testing.F) {
+	for _, seed := range []string{
+		"/api/v[0-9]+/.*",
+		"/(en|it)/docs",
+		"/user/[a-z0-9-]+",
+		`/files/.+\.pdf`,
+		"/v[0-9]{1,2}/items",
+		"/(a|b)?/x",
+		`/static/.*\.(js|css)`,
+		"/a\\b",
+		"/(?s)x",
+		"/[^a-zA-Z0-9._~-]",
+		"x",
+		"/a/(?P<n>b)",
+		"/((((((((a{8}){8}){8}){8}){8}){8}){8}){8}){8}",
+		"/" + strings.Repeat("(", 100) + "a" + strings.Repeat(")", 100),
+		"/a/[.][.]/b",
+		"/x/(.*)/$",
+		`/\?`,
+		`/a\?b`,
+		`/\x25`,
+		`/a\;b`,
+		`/a\#b`,
+		"/v[0-9]{9}/items",
+		"/" + strings.Repeat("a", 599),
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, pattern string) {
+		sample, ok := regexSample(pattern)
+		if !ok {
+			return
+		}
+		if len(sample) > regexSampleMaxLen {
+			t.Fatalf("regexSample(%q) = %q, longer than %d", pattern, sample, regexSampleMaxLen)
+		}
+		if !strings.HasPrefix(sample, "/") {
+			t.Fatalf("regexSample(%q) = %q, want leading /", pattern, sample)
+		}
+		for i := 0; i < len(sample); i++ {
+			if sample[i] < 0x21 || sample[i] > 0x7e {
+				t.Fatalf("regexSample(%q) = %q, contains a byte outside 0x21..0x7e", pattern, sample)
+			}
+		}
+		re, err := regexp.Compile("(?i)^" + pattern)
+		if err != nil {
+			t.Fatalf("regexSample(%q) returned %q for uncompilable pattern: %v", pattern, sample, err)
+		}
+		loc := re.FindStringIndex(sample)
+		if loc == nil || loc[0] != 0 || (strings.HasSuffix(pattern, "$") && loc[1] != len(sample)) {
+			t.Fatalf("regexSample(%q) = %q does not match the pattern", pattern, sample)
+		}
+		candidate := strings.TrimPrefix(strings.TrimPrefix(pattern, "(?i)"), "^")
+		if _, fast := regexFastSample(candidate); fast {
+			return
+		}
+		for i := 0; i < len(sample); i++ {
+			if strings.IndexByte("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/", sample[i]) < 0 {
+				t.Fatalf("regexSample(%q) = %q, tree sample byte %q is outside the safe alphabet", pattern, sample, sample[i])
+			}
+		}
+		if strings.Contains(sample, "//") {
+			t.Fatalf("regexSample(%q) = %q, tree sample contains //", pattern, sample)
+		}
+		for _, segment := range strings.Split(sample, "/") {
+			if segment == "." || segment == ".." {
+				t.Fatalf("regexSample(%q) = %q, tree sample has dot segment %q", pattern, sample, segment)
+			}
+		}
+	})
+}
+
+func TestRegexSampleNestedRepeatIsBounded(t *testing.T) {
+	pattern := "/((((((((a{8}){8}){8}){8}){8}){8}){8}){8}){8}"
+	done := make(chan bool, 1)
+	go func() {
+		_, ok := regexSample(pattern)
+		done <- ok
+	}()
+	select {
+	case ok := <-done:
+		if ok {
+			t.Fatalf("regexSample(%q) succeeded; want unsupported", pattern)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("regexSample(%q) did not return within 2s", pattern)
 	}
 }
 

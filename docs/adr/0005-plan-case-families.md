@@ -55,6 +55,11 @@ Escalations and refusals:
   or `(.*)` (for example `/api/(.*)` or `/api/.*`), or a bare literal; anything
   else is reported as `VAR-PLAN-0002` and produces no case. Guessing a matching
   path would produce a case whose expected result nobody can state.
+
+Note (2026-12-27): the regex sampler also reduces other patterns through Go's
+`regexp/syntax` to one safe literal path, with the rules in
+[limitations](../limitations.md), Sampling limits. This extends the sampler; the
+refusal and guessing policy above is unchanged.
 - `Exact` and `Prefix` paths are kept verbatim; `ImplementationSpecific` is
   treated as `Prefix`-like with a note, because ingress-nginx treats it as a
   prefix (or a regex when regex scope is on).

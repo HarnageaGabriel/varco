@@ -150,19 +150,29 @@ Rule host and path type decide what is emitted: `Exact` paths get `base`,
 note, because that is what ingress-nginx does. When a host's regex scope is
 active, an `Exact` path is matched as a prefix regex too, so it also gets
 `subpath` and `prefix-boundary`, with a note citing blog behavior 2. An omitted path is treated as `/`
-with a note. A path containing regex metacharacters (`^$()[]{}*+?|\`) is only
-sampled when it has an optional leading `(?i)` flag, a literal prefix with an
-optional `^` anchor, and one of a small set of suffixes (optionally followed by
-a trailing `.*`); otherwise the path is reported as unsupported rather than
-guessed.
+with a note. A path containing regex metacharacters (`^$()[]{}*+?|\`) is
+sampled rather than guessed by two mechanisms: a literal prefix with an
+optional leading `(?i)` flag and `^` anchor followed by one of the suffixes
+below becomes a probe path, and any other pattern is reduced with
+`regexp/syntax` to its shortest simple match. A sample longer than 255 bytes, a
+pattern longer than 512 bytes, an unsafe sample or a shape that cannot be
+reduced is reported as unsupported.
 
 - `/literal(/|$)(.*)`, `/literal(/|$)`, `/literal(/.*)`, `/literal/(.*)`,
-  `/literal/.*` or `/literal(.*)` -> `/literal/varco-probe`
+  `/literal/.*` or `/literal(.*)` -> `/literal/varco-probe`; refused when the
+  literal before the suffix ends in `/`
 - `^?/literal` -> `/literal`
 - `(?i)/literal` -> `/literal`; a trailing `.*` after a sampled path matches the
   empty string, so `(?i)/health.*` -> `/health`
-- nested groups, alternation, anchors in the middle, backreferences and other
-  shapes stay unsupported (`VAR-PLAN-0002`)
+- `/api/v[0-9]+/.*` -> `/api/v0/varco-probe`, `/(en|it)/docs` -> `/en/docs`,
+  `/user/[a-z0-9-]+` -> `/user/a`: other patterns are reduced with `regexp/syntax`
+  to their shortest simple match, which must match the original pattern (see
+  [limitations](limitations.md), Sampling limits)
+- anchors in the middle, flags other than a leading `(?i)`, repeats with a
+  minimum above 8, patterns nested deeper than 64 levels, tree samples outside
+  the safe path alphabet `A-Za-z0-9-._~/` or with `//` or `.`/`..` segments,
+  classes without a safe path character and other shapes stay unsupported
+  (`VAR-PLAN-0002`)
 
 `use-regex` on any Ingress, or a `rewrite-target` anywhere on the host, turns on
 host-wide regex matching. Planning then adds a `case-flip` case for every
