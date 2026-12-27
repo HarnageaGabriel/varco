@@ -89,7 +89,7 @@ page under [docs/diagnostics](diagnostics/).
 | Code | What it means | Where it comes from |
 |---|---|---|
 | `VAR-PLAN-0001` | an annotation varco cannot test black-box, or one unknown to varco | [`internal/plan/nginx.go`](../internal/plan/nginx.go), `addAnnotationFindings` |
-| `VAR-PLAN-0002` | a regex path whose sample cannot be derived without guessing | [`internal/plan/nginx.go`](../internal/plan/nginx.go), `regexSample` |
+| `VAR-PLAN-0002` | a regex path whose sample cannot be derived without guessing | [`internal/plan/generate.go`](../internal/plan/generate.go), `regexSample` |
 | `VAR-PLAN-0003` | a manifest that cannot be parsed, is over the 8 MiB input cap, uses an unsupported Ingress API version, has a non-scalar annotation, or yields a case with a control byte | [`internal/ingress/ingress.go`](../internal/ingress/ingress.go), `Parse`; [`internal/plan/generate.go`](../internal/plan/generate.go), `appendCase` |
 | `VAR-PLAN-0005` | a rule with no host and no `--default-host` | [`internal/plan/generate.go`](../internal/plan/generate.go), `resolveHosts` |
 | `VAR-PLAN-0008` | an Ingress or rule with no plannable HTTP path, or one that serves only `spec.defaultBackend` | [`internal/plan/generate.go`](../internal/plan/generate.go), `addResource` |
@@ -143,21 +143,27 @@ warnings only when `result.Profile == plan.ProfileNginx`
 metacharacters is reduced to one literal request path. A literal prefix with an
 optional `(?i)` flag and `^` anchor followed by one of the suffixes
 `(/|$)(.*)`, `(/|$)`, `(/.*)`, `/(.*)`, `/.*` or `(.*)` (optionally followed by
-a trailing `.*`) becomes `<prefix>/varco-probe`. Any other pattern is parsed
-with Go's `regexp/syntax` and reduced to its shortest simple match: literals,
-character classes (the first safe path character in the class), `.`, groups, `?`
-and `*` (taken as empty), `+` (one occurrence), bounded repeats (the minimum, at
-most 8), and alternation (the first alternative only, so the other branches are
-not sampled). The sample must start with `/`, stay under 255 bytes, use only
-URL path characters, and match the original pattern; it is checked with
-`(?i)^` plus the pattern, because ingress-nginx matches regex paths as
-case-insensitive prefixes, and in full when the pattern ends with `$`. Anything
-else (an assertion such as `\b` or `^` in the middle, a flag other than a
-leading `(?i)`, a class without a safe character) is reported as
-`VAR-PLAN-0002` and produces no case at all, because "guessing a
-matching path would produce a case whose expected result nobody can state"
+a trailing `.*`) becomes `<prefix>/varco-probe`; the suffix is refused when the
+literal before it ends in `/`, because the suffix would demand a second slash.
+Any other pattern is parsed with Go's `regexp/syntax` and reduced to its
+shortest simple match: literals, character classes (a letter or digit first,
+then `-`, `_`, `~`, `.`), `.`, groups, `?` and `*` (taken as empty), `+` (one
+occurrence), bounded repeats (the minimum; a repeat minimum above 8 makes the
+pattern unsupported, not sampled), and alternation (the first alternative only,
+so the other branches are not sampled). A pattern longer than 512 bytes is
+refused before parsing. A sample must start with `/`, stay under 255 bytes, and
+match the original pattern; it is checked with `(?i)^` plus the pattern, because
+ingress-nginx matches regex paths as case-insensitive prefixes, and in full when
+the pattern ends with `$`. Samples from the `regexp/syntax` path must
+additionally use only the safe path alphabet `A-Za-z0-9-._~/`, contain no `//`
+and have no `.` or `..` path segment; the literal suffix path keeps the earlier
+verification (no control bytes or space). Anything else (an assertion such as
+`\b` or `^` in the middle, a flag other than a leading `(?i)`, nesting deeper
+than 64 levels, a class without a safe character) is reported as
+`VAR-PLAN-0002` and produces no case at all, because "guessing a matching path
+would produce a case whose expected result nobody can state"
 ([ADR 0005](adr/0005-plan-case-families.md);
-[`internal/plan/nginx.go`](../internal/plan/nginx.go), `regexSample`).
+[`internal/plan/generate.go`](../internal/plan/generate.go), `regexSample`).
 One sample per regex path is not a statement that every matching path behaves
 the same.
 

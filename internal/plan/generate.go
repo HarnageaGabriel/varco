@@ -876,6 +876,9 @@ func containsRegexMeta(path string) bool {
 // that it cannot. Both profiles call it: the nginx profile for regex paths and
 // the Gateway API planner for RegularExpression matches (ADR 0015).
 func regexSample(pattern string) (string, bool) {
+	if len(pattern) > regexSampleMaxPatternLen {
+		return "", false
+	}
 	candidate := strings.TrimPrefix(strings.TrimPrefix(pattern, "(?i)"), "^")
 	if !strings.HasPrefix(candidate, "/") {
 		return "", false
@@ -887,7 +890,7 @@ func regexSample(pattern string) (string, bool) {
 		return "", false
 	}
 	sample, ok := regexTreeSample(candidate)
-	if !ok {
+	if !ok || !regexTreeSampleSafe(sample) {
 		return "", false
 	}
 	return verifyRegexSample(pattern, sample)
@@ -953,12 +956,35 @@ func regexSuffixSample(candidate string) (string, bool, bool) {
 }
 
 const (
-	regexSampleMaxLen    = 255
-	regexSampleRepeatCap = 8
-	regexAnyCharSample   = "a"
-	// Sorted by rune so the first safe rune of a class is its lowest.
-	regexSafePathRunes = "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz~"
+	regexSampleMaxLen        = 255
+	regexSampleMaxPatternLen = 512
+	regexSampleMaxDepth      = 64
+	regexSampleMaxSteps      = 1 << 16
+	regexSampleRepeatCap     = 8
+	regexAnyCharSample       = "a"
+	// Ordered so a class prefers a letter or digit over punctuation.
+	regexClassRunes   = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_~."
+	regexTreeAlphabet = regexClassRunes + "/"
 )
+
+// regexTreeSampleSafe limits samples built from the syntax tree to plain URL
+// path bytes without empty or dot segments.
+func regexTreeSampleSafe(sample string) bool {
+	if strings.Contains(sample, "//") {
+		return false
+	}
+	for i := 0; i < len(sample); i++ {
+		if strings.IndexByte(regexTreeAlphabet, sample[i]) < 0 {
+			return false
+		}
+	}
+	for _, segment := range strings.Split(sample, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
+}
 
 func verifyRegexSample(pattern, sample string) (string, bool) {
 	if len(sample) > regexSampleMaxLen || !strings.HasPrefix(sample, "/") {
@@ -988,25 +1014,32 @@ func regexTreeSample(candidate string) (string, bool) {
 		return "", false
 	}
 	re, err := syntax.Parse(candidate, syntax.Perl)
-	if err != nil || !regexTreeFlagsAllowed(re) {
+	if err != nil || !regexTreeFlagsAllowed(re) || !capRegexRepeats(re) {
 		return "", false
 	}
-	capRegexRepeats(re)
 	re = re.Simplify()
+	sampler := regexSampler{steps: regexSampleMaxSteps}
 	if prefix, kind, ok := regexTrailingWildcard(re); ok {
-		sample, ok := regexSampleNode(prefix, true, false)
+		sample, ok := sampler.node(prefix, true, false, regexSampleMaxLen, 0)
 		if !ok {
 			return "", false
 		}
 		if strings.HasSuffix(sample, "/") {
-			return sample + probeSegment, true
+			return regexAppendSample(sample, probeSegment)
 		}
 		if kind == regexWildcardGrouped {
-			return sample + "/" + probeSegment, true
+			return regexAppendSample(sample, "/"+probeSegment)
 		}
 		return sample, true
 	}
-	return regexSampleNode(re, true, true)
+	return sampler.node(re, true, true, regexSampleMaxLen, 0)
+}
+
+func regexAppendSample(sample, suffix string) (string, bool) {
+	if len(sample)+len(suffix) > regexSampleMaxLen {
+		return "", false
+	}
+	return sample + suffix, true
 }
 
 // regexHasInlineFlags detects (?flags) and (?flags:...) after the leading
@@ -1055,18 +1088,21 @@ func regexTreeFlagsAllowed(re *syntax.Regexp) bool {
 	return true
 }
 
-func capRegexRepeats(re *syntax.Regexp) {
+func capRegexRepeats(re *syntax.Regexp) bool {
 	if re.Op == syntax.OpRepeat {
 		if re.Min > regexSampleRepeatCap {
-			re.Min = regexSampleRepeatCap
+			return false
 		}
 		if re.Max > regexSampleRepeatCap {
 			re.Max = regexSampleRepeatCap
 		}
 	}
 	for _, sub := range re.Sub {
-		capRegexRepeats(sub)
+		if !capRegexRepeats(sub) {
+			return false
+		}
 	}
+	return true
 }
 
 const (
@@ -1112,23 +1148,41 @@ func regexIsSlashLiteral(re *syntax.Regexp) bool {
 	return re.Op == syntax.OpLiteral && len(re.Rune) == 1 && re.Rune[0] == '/'
 }
 
-func regexSampleNode(re *syntax.Regexp, leftEdge, rightEdge bool) (string, bool) {
+type regexSampler struct {
+	steps int
+}
+
+func (s *regexSampler) node(re *syntax.Regexp, leftEdge, rightEdge bool, budget, depth int) (string, bool) {
+	if depth > regexSampleMaxDepth || budget < 0 || s.steps <= 0 {
+		return "", false
+	}
+	s.steps--
 	switch re.Op {
 	case syntax.OpEmptyMatch:
 		return "", true
 	case syntax.OpNoMatch:
 		return "", false
 	case syntax.OpLiteral:
-		return string(re.Rune), true
+		literal := string(re.Rune)
+		if len(literal) > budget {
+			return "", false
+		}
+		return literal, true
 	case syntax.OpCharClass:
-		for i := 0; i < len(regexSafePathRunes); i++ {
-			r := rune(regexSafePathRunes[i])
+		if budget < 1 {
+			return "", false
+		}
+		for i := 0; i < len(regexClassRunes); i++ {
+			r := rune(regexClassRunes[i])
 			if regexClassContains(re.Rune, r) {
 				return string(r), true
 			}
 		}
 		return "", false
 	case syntax.OpAnyChar, syntax.OpAnyCharNotNL:
+		if budget < 1 {
+			return "", false
+		}
 		return regexAnyCharSample, true
 	case syntax.OpBeginText:
 		if leftEdge {
@@ -1146,7 +1200,7 @@ func regexSampleNode(re *syntax.Regexp, leftEdge, rightEdge bool) (string, bool)
 		if len(re.Sub) != 1 {
 			return "", false
 		}
-		return regexSampleNode(re.Sub[0], leftEdge, rightEdge)
+		return s.node(re.Sub[0], leftEdge, rightEdge, budget, depth+1)
 	case syntax.OpStar, syntax.OpQuest:
 		return "", true
 	case syntax.OpRepeat:
@@ -1161,21 +1215,25 @@ func regexSampleNode(re *syntax.Regexp, leftEdge, rightEdge bool) (string, bool)
 			return "", true
 		}
 		var b strings.Builder
+		remaining := budget
 		for i := 0; i < n; i++ {
-			part, ok := regexSampleNode(re.Sub[0], leftEdge && n == 1, rightEdge && n == 1)
-			if !ok {
+			part, ok := s.node(re.Sub[0], leftEdge && n == 1, rightEdge && n == 1, remaining, depth+1)
+			if !ok || len(part) > remaining {
 				return "", false
 			}
+			remaining -= len(part)
 			b.WriteString(part)
 		}
 		return b.String(), true
 	case syntax.OpConcat:
 		var b strings.Builder
+		remaining := budget
 		for i, sub := range re.Sub {
-			part, ok := regexSampleNode(sub, leftEdge && i == 0, rightEdge && i == len(re.Sub)-1)
-			if !ok {
+			part, ok := s.node(sub, leftEdge && i == 0, rightEdge && i == len(re.Sub)-1, remaining, depth+1)
+			if !ok || len(part) > remaining {
 				return "", false
 			}
+			remaining -= len(part)
 			b.WriteString(part)
 		}
 		return b.String(), true
@@ -1183,7 +1241,7 @@ func regexSampleNode(re *syntax.Regexp, leftEdge, rightEdge bool) (string, bool)
 		if len(re.Sub) == 0 {
 			return "", false
 		}
-		return regexSampleNode(re.Sub[0], leftEdge, rightEdge)
+		return s.node(re.Sub[0], leftEdge, rightEdge, budget, depth+1)
 	default:
 		return "", false
 	}

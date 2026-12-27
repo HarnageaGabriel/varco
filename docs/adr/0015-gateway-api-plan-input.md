@@ -76,7 +76,7 @@ Nothing is guessed per field. The policy is:
 | `hostnames` | Planned like rule hosts: a wildcard becomes `varco-probe` with `VAR-PLAN-0004`; an empty list uses the `Gateway` listener hostname, else `--default-host`, else `VAR-PLAN-0005`. |
 | `PathPrefix` | `base`, `subpath`, `prefix-boundary`, `trailing-slash`, `dot-segments`, and `double-slash`, the same families an Ingress `Prefix` gets, using Kubernetes element-wise prefix semantics ([`internal/plan/generate.go`](../../internal/plan/generate.go)). |
 | `Exact` | `base`, `trailing-slash`, `dot-segments`, and `double-slash`; no case flip (case-sensitive matching) and no subpath or prefix-boundary. |
-| `RegularExpression` | Reuse the regex sampler; it moves out of the `nginx` profile (`internal/plan/nginx.go`, `regexSample`) into the shared case core so both profiles call it. If it cannot derive one literal path, `VAR-PLAN-0002`; no case flip. |
+| `RegularExpression` | Reuse the regex sampler; it moved out of the `nginx` profile into the shared case core (`internal/plan/generate.go`, `regexSample`) so both profiles call it. If it cannot derive one literal path, `VAR-PLAN-0002`; no case flip. |
 | `method` | Absent or `GET` plans; any other method is an unsupported finding in v1. This is stricter than [ADR 0003](0003-probe-safety.md), which also allows `HEAD` and `OPTIONS` by default. |
 | Header and query matches | Unsupported finding in v1: credential-bearing and reachability is unknown. |
 | `RequestRedirect` | Base `GET` plus a note; comparing status and `Location` is the probe. No new family. |
