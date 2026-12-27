@@ -179,8 +179,8 @@ TLS version and certificate without trusting them, and hashes the body.
 **Compare.** It compares the status code, the `Location` header, security, CORS
 and cache headers (`Vary` and `Cache-Control` included), the TLS version, the
 peer certificate chain and the body hash. Volatile headers such as `Date` and
-`Server` are left out. A timeout or TLS handshake failure on only one endpoint
-is a `DIFFERENT` difference. An exceptions file marks accepted differences in
+`Server` are left out. In `varco run`, a timeout or TLS handshake failure on only one
+endpoint is a `DIFFERENT` difference. An exceptions file marks accepted differences in
 `varco run`; see [run.md](docs/run.md).
 
 ## Getting started

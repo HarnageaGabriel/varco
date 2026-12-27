@@ -1,6 +1,6 @@
 # Install and verify varco
 
-`v0.2.0` is published as a pre-alpha pre-release on the
+`v0.2.0` is published as a pre-alpha release on the
 [release page](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0).
 The commands below download and verify the signed artifacts that the release
 workflow published.
