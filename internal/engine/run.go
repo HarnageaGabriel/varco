@@ -73,6 +73,9 @@ type RunConfig struct {
 	BodyPolicy compare.BodyPolicy
 	// MaxRequests caps the total requests a run sends; 0 means unlimited.
 	MaxRequests int
+	// TLSVersions probes the TLS protocol versions https endpoints accept; nil
+	// uses probe.TLSVersions.
+	TLSVersions TLSVersionsFunc
 	// Excluded counts the cases removed before the run by --exclude-path and
 	// --family; the report lists it beside coverage.
 	Excluded    int
@@ -139,6 +142,7 @@ func Run(ctx context.Context, config RunConfig, clk clock.Clock, probeFn ProbeFu
 	cases := sortedCases(config.Cases)
 	limiter := newRateLimiter(clk.NewTicker(time.Duration(float64(time.Second) / config.Rate)))
 	defer limiter.stop()
+	tlsProber := newTLSVersionProber(config.TLSVersions, limiter)
 
 	evaluations := make([]model.Evaluation, len(cases))
 	scheduled := make([]bool, len(cases))
@@ -150,12 +154,15 @@ func Run(ctx context.Context, config RunConfig, clk clock.Clock, probeFn ProbeFu
 	)
 	slots := make(chan struct{}, config.Concurrency)
 	requestsPerCase := 2 * config.Repeat
+	seenTLS := make(map[tlsVersionKey]bool)
 	used := 0
 	for i, item := range cases {
 		if ctx.Err() != nil {
 			break
 		}
-		if config.MaxRequests > 0 && used+requestsPerCase > config.MaxRequests {
+		tlsChecks := pendingTLSVersionChecks(item, config, seenTLS)
+		caseCost := requestsPerCase + len(tlsChecks)*len(tlsVersionNames)
+		if config.MaxRequests > 0 && used+caseCost > config.MaxRequests {
 			// The next case would exceed the budget: it and every later case are
 			// skipped, never probed.
 			for j := i; j < len(cases); j++ {
@@ -167,12 +174,15 @@ func Run(ctx context.Context, config RunConfig, clk clock.Clock, probeFn ProbeFu
 		case <-ctx.Done():
 		case slots <- struct{}{}:
 			scheduled[i] = true
-			used += requestsPerCase
+			used += caseCost
+			for _, check := range tlsChecks {
+				seenTLS[check.key] = true
+			}
 			wait.Add(1)
 			go func(i int, item model.ProbeCase) {
 				defer wait.Done()
 				defer func() { <-slots }()
-				evaluation, err := runCase(ctx, item, config, limiter, probeFn)
+				evaluation, err := runCase(ctx, item, config, limiter, probeFn, tlsProber)
 				mu.Lock()
 				if err != nil {
 					if aborted == nil {
@@ -255,7 +265,7 @@ type probeFailure struct {
 // any other probe error stay INCONCLUSIVE (VAR-NET-0001). A field that differs
 // between repeated observations of one endpoint is unstable, and an unstable
 // status makes the case INCONCLUSIVE.
-func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limiter *rateLimiter, probeFn ProbeFunc) (model.Evaluation, error) {
+func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limiter *rateLimiter, probeFn ProbeFunc, tlsProber *tlsVersionProber) (model.Evaluation, error) {
 	targets := []endpoint.Endpoint{config.Old.ForScheme(item.Scheme), config.New.ForScheme(item.Scheme)}
 	labels := []string{model.EndpointOld, model.EndpointNew}
 	observations := make([][]result.Result, len(targets))
@@ -302,6 +312,35 @@ func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limite
 	}
 	if failures[1] != nil {
 		return oneSidedProbeEvaluation(item, model.EndpointNew, *failures[1], observations[1], observations[0], config)
+	}
+	if item.Scheme == "https" {
+		oldTLS, oldErr := tlsProber.versions(ctx, item, tlsVersionCheck{side: model.EndpointOld, target: targets[0], key: tlsVersionKeyFor(targets[0], item)}, config.Timeout)
+		newTLS, newErr := tlsProber.versions(ctx, item, tlsVersionCheck{side: model.EndpointNew, target: targets[1], key: tlsVersionKeyFor(targets[1], item)}, config.Timeout)
+		if oldErr != nil || newErr != nil {
+			if ctx.Err() != nil {
+				return cancelledEvaluation(item), nil //nolint:nilerr // cancellation is a skipped case, not a run error
+			}
+			for _, err := range []error{oldErr, newErr} {
+				var diagnosticError *diag.Error
+				if errors.As(err, &diagnosticError) {
+					return model.Evaluation{}, err
+				}
+			}
+			switch {
+			case oldErr != nil && newErr != nil:
+				return inconclusiveProbeEvaluation(item, probeFailure{label: model.EndpointOld, err: oldErr})
+			case oldErr != nil:
+				return oneSidedProbeEvaluation(item, model.EndpointOld, probeFailure{label: model.EndpointOld, err: oldErr}, nil, observations[1], config)
+			default:
+				return oneSidedProbeEvaluation(item, model.EndpointNew, probeFailure{label: model.EndpointNew, err: newErr}, nil, observations[0], config)
+			}
+		}
+		for i := range observations[0] {
+			observations[0][i].TLSVersionsAccepted = oldTLS.Accepted
+		}
+		for i := range observations[1] {
+			observations[1][i].TLSVersionsAccepted = newTLS.Accepted
+		}
 	}
 	unstable := model.Unstable{
 		Old: unstableFields(item.Path, observations[0]),
@@ -580,8 +619,9 @@ func (r DryRequest) Line() string {
 
 // DryRun lists the requests a run with this config would send, in the order it
 // would send them, honoring --max-requests. It never touches the network: it
-// resolves each case's endpoint from the config and repeats it Repeat times per
-// side.
+// resolves each case's endpoint from the config, repeats it Repeat times per
+// side, and lists the handshake-only TLS protocol version probes of https cases
+// as method TLS1.0..TLS1.3 with path -.
 func DryRun(config RunConfig) []DryRequest {
 	repeat := config.Repeat
 	if repeat < MinRepeat {
@@ -590,11 +630,17 @@ func DryRun(config RunConfig) []DryRequest {
 	var requests []DryRequest
 	used := 0
 	requestsPerCase := 2 * repeat
+	seenTLS := make(map[tlsVersionKey]bool)
 	for _, item := range sortedCases(config.Cases) {
-		if config.MaxRequests > 0 && used+requestsPerCase > config.MaxRequests {
+		tlsChecks := pendingTLSVersionChecks(item, config, seenTLS)
+		caseCost := requestsPerCase + len(tlsChecks)*len(tlsVersionNames)
+		if config.MaxRequests > 0 && used+caseCost > config.MaxRequests {
 			break
 		}
-		used += requestsPerCase
+		used += caseCost
+		for _, check := range tlsChecks {
+			seenTLS[check.key] = true
+		}
 		for _, side := range []struct {
 			label     string
 			endpoints Endpoints
@@ -612,6 +658,19 @@ func DryRun(config RunConfig) []DryRequest {
 					Host:     item.Host,
 					SNI:      item.SNI,
 					Path:     item.Path,
+				})
+			}
+		}
+		for _, check := range tlsChecks {
+			for _, version := range tlsVersionNames {
+				requests = append(requests, DryRequest{
+					Side:     check.side,
+					Scheme:   item.Scheme,
+					Endpoint: check.target.String(),
+					Method:   version,
+					Host:     item.Host,
+					SNI:      item.SNI,
+					Path:     "-",
 				})
 			}
 		}

@@ -183,18 +183,44 @@ TLS client offers exactly one protocol, `http/1.1`
 ([`internal/result/result.go`](../internal/result/result.go)) but the
 comparator never reads them: it compares the status, `Location`, the
 `Set-Cookie` attributes, a fixed list of security, CORS and cache headers
-(`Vary` and `Cache-Control` included), the TLS version, the certificate fields
-and the body hash
+(`Vary` and `Cache-Control` included), the TLS version, the accepted TLS
+versions (`tls.versions-accepted`), the certificate fields and the body hash
 ([`internal/compare/compare.go`](../internal/compare/compare.go), `Results`).
-"TLS version range and ALPN probes" are still open for contributors in the
-[README](../README.md) roadmap.
+ALPN probes are still open for contributors in the [README](../README.md)
+roadmap.
 
-**The TLS version range is not probed.** A probe performs one handshake with
-`MinVersion: tls.VersionTLS10` and records the version the server negotiated
-([`internal/probe/probe.go`](../internal/probe/probe.go)). Whether the endpoint
-also still accepts an older protocol is never tested; only the two negotiated
-versions are compared. The negotiated protocol is one of the fields a
-`VAR-CMP-0004` difference reports.
+**The TLS version range is checked in `varco run`, not `varco diff`.** For an
+`https` case, `varco run` opens one handshake-only connection per protocol
+version (`TLS1.0`, `TLS1.1`, `TLS1.2`, `TLS1.3`) once per endpoint address,
+port and SNI actually sent (an empty SNI stays empty; it does not fall back to
+the host) per run, without sending a request body or any application data, and
+records which versions each endpoint accepts
+([`internal/probe/tls_versions.go`](../internal/probe/tls_versions.go),
+`TLSVersions`; [`internal/engine/tls_versions.go`](../internal/engine/tls_versions.go),
+`pendingTLSVersionChecks`). The extra TLS 1.0/1.1 handshakes offer deprecated
+protocol versions to production endpoints and can show up in IDS/WAF or server
+logs as weak-protocol probes or alerts; they carry no application data and are
+made once per endpoint and SNI per run. Each handshake is paced by the shared
+rate limiter and counts against `--max-requests`: an unseen endpoint check
+costs four requests in the case's budget, so a case whose budget cannot cover
+it is skipped as `budget` like any other case, and `--dry-run` lists the
+handshakes as `TLS1.0` to `TLS1.3` requests without contacting anything
+([run.md](run.md), Request budget and filters, Dry run). The accepted sets are
+compared as field `tls.versions-accepted` under `VAR-CMP-0009`, naming the
+versions only the old or only the new endpoint accepts. A version counts as not
+accepted only when the server answers the ClientHello with a TLS refusal alert
+(`protocol_version`, `handshake_failure`, `insufficient_security` or
+`illegal_parameter`), so an endpoint that refuses every version is a valid
+empty set that compares as a set. A server that refuses an old version by
+closing the connection instead of sending an alert makes the check
+inconclusive, as does any other handshake failure (timeout, reset, dial error,
+a non-TLS peer, another alert); those follow the one-sided or inconclusive
+probe failure rules: a timeout or typed TLS handshake error on one side is
+`DIFFERENT` with `VAR-CMP-0008`, and any other failure or a failure on both
+sides stays `INCONCLUSIVE` with `VAR-NET-0001`
+([ADR 0013](adr/0013-one-sided-probe-failure.md)). `varco diff` does not run
+this probe; it compares only the protocol `tls.version` negotiated by its
+single handshake (`VAR-CMP-0004`).
 
 **No load, latency or timing comparison.** Load testing is out of scope in the
 [README](../README.md). The captured result has no latency or duration field
@@ -261,7 +287,8 @@ same name collapse into one
 Beyond that, the comparator only looks at a fixed set of fields. The status,
 `Location`, the `Set-Cookie` attributes, a fixed list of security, CORS and
 cache response headers (`Vary` and `Cache-Control` included), the TLS version,
-the certificate fields and the body hash
+the accepted TLS versions (`tls.versions-accepted`), the certificate fields and
+the body hash
 are compared; the volatile headers `Date`, `Server`, `Via` and `X-Request-Id`
 are left out, and the report lists them under `ignored_fields`
 ([`internal/compare/compare.go`](../internal/compare/compare.go),
@@ -413,9 +440,12 @@ record; each item names the reason it is outside varco's reach.
    ([ADR 0003](adr/0003-probe-safety.md)).
 3. **HTTP/2 and ALPN.** The probe is HTTP/1.1 with a single offered protocol
    ([`internal/probe/probe.go`](../internal/probe/probe.go)).
-4. **The TLS version range, cipher suites, client-certificate (mTLS)
-   authentication and OCSP stapling.** One handshake is performed and the leaf
-   and chain fields are compared; trust is never asserted
+4. **Cipher suites, client-certificate (mTLS) authentication, per-version
+   certificate differences, server cipher preference and OCSP stapling.** One
+   handshake is performed and the leaf and chain fields are compared; the
+   TLS versions each endpoint accepts are learned by a handshake-only probe in
+   `varco run`, but not the cipher suites, the certificates offered per version
+   or the server's cipher preference. Trust is never asserted
    ([ADR 0003](adr/0003-probe-safety.md)).
 5. **Load, latency, throughput, connection reuse and upstream health under
    traffic.** No timing is compared and load testing is out of scope

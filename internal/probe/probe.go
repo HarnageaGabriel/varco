@@ -157,13 +157,7 @@ func Do(ctx context.Context, request Request) (result.Result, error) {
 	rw := conn
 	var state *tls.ConnectionState
 	if request.Scheme == "https" {
-		tlsConfig := &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec // probes capture certificates and accept old protocols; they do not assert trust.
-			MinVersion:         tls.VersionTLS10,
-			ServerName:         request.SNI,
-			NextProtos:         []string{"http/1.1"},
-		}
-		tlsConn := tls.Client(conn, tlsConfig)
+		tlsConn := tls.Client(conn, probeTLSConfig(request.SNI, tls.VersionTLS10, 0))
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			return result.Result{}, ioFailure(ctx, request.Endpoint.String(), "tls handshake", err)
 		}
@@ -608,4 +602,17 @@ func diagnosticError(code diag.Code, message string, cause error) error {
 		return err
 	}
 	return &diag.Error{Diagnostic: diagnostic, Cause: cause}
+}
+
+// probeTLSConfig is the one TLS client configuration of every probe handshake:
+// probes capture certificates and accept old protocols; they do not assert
+// trust. A zero maxVersion leaves the maximum to crypto/tls.
+func probeTLSConfig(sni string, minVersion, maxVersion uint16) *tls.Config {
+	return &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec // probes capture certificates and accept old protocols; they do not assert trust.
+		MinVersion:         minVersion,
+		MaxVersion:         maxVersion,
+		ServerName:         sni,
+		NextProtos:         []string{"http/1.1"},
+	}
 }

@@ -44,7 +44,10 @@ endpoint behaves differently, or may be a transient network fault.
 **What counts as a handshake error.** A handshake failure is detected by the
 `crypto/tls` error types the prober wraps (`tls.RecordHeaderError`,
 `tls.AlertError`, `*tls.CertificateVerificationError`), never by comparing
-error strings (CONVENTIONS.md, Diagnostics). A peer that aborts the connection
+error strings (CONVENTIONS.md, Diagnostics). The TLS versions check has one
+narrow exception: a received alert surfaces from `crypto/tls` over a socket as
+an unexported type, so the four refusal alerts are recognised by their text, and
+the tests run against a real `crypto/tls` server to catch a changed text. A peer that aborts the connection
 during the handshake surfaces as a plain socket error, indistinguishable from a
 response-read error, so it stays `INCONCLUSIVE`.
 
