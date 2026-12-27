@@ -93,6 +93,7 @@ func TestRunCommand(t *testing.T) {
 	}{
 		{"equivalent", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", oldAddr}, 0, "VERDICT", ""},
 		{"equivalent json", oneCase, []string{"--plan", "-", "--format", "json", "--old", oldAddr, "--new", oldAddr}, 0, `"verdict": "EQUIVALENT"`, ""},
+		{"equivalent markdown", oneCase, []string{"--plan", "-", "--format", "markdown", "--old", oldAddr, "--new", oldAddr}, 0, "## varco: EQUIVALENT", ""},
 		{"different", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", otherAddr}, 1, "VAR-CMP-0001", ""},
 		{"accepted by exception", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", otherAddr, "--exceptions", exceptionPath}, 0, "accepted (status): known 404", ""},
 		{"inconclusive", oneCase, []string{"--plan", "-", "--old", oldAddr, "--new", deadAddress}, 3, "VAR-NET-0001", ""},

@@ -23,7 +23,7 @@ varco run [options]
 | `-exclude-path` | `value` | `""` | exclude cases whose request path matches this glob (repeatable) |
 | `-f` | `value` | `""` | Ingress or Gateway API manifest file, directory, or - for stdin (repeatable) |
 | `-family` | `value` | `""` | run only cases of this family (repeatable) |
-| `-format` | `string` | `table` | table or json |
+| `-format` | `string` | `table` | table, json or markdown |
 | `-from-cluster` | `bool` | `false` | read Ingresses and the controller ConfigMap with kubectl get |
 | `-ingress-class` | `string` | `""` | plan only Ingress resources of this class |
 | `-kube-context` | `string` | `""` | kubectl context to use |

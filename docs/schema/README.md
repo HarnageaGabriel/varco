@@ -86,5 +86,6 @@ standard validator for anything else.
 
 ## Not covered
 
-The table output of `varco plan` and `varco run` is not machine-readable and
-has no schema. The JSON envelope of `varco diff` has no schema yet either.
+The table output of `varco plan` and `varco run` and the Markdown summary of
+`varco run` are not machine-readable and have no schema. The JSON envelope of
+`varco diff` has no schema yet either.
