@@ -161,8 +161,12 @@ guessed.
 - `^?/literal` -> `/literal`
 - `(?i)/literal` -> `/literal`; a trailing `.*` after a sampled path matches the
   empty string, so `(?i)/health.*` -> `/health`
-- nested groups, alternation, anchors in the middle, backreferences and other
-  shapes stay unsupported (`VAR-PLAN-0002`)
+- `/api/v[0-9]+/.*` -> `/api/v0/varco-probe`, `/(en|it)/docs` -> `/en/docs`,
+  `/user/[a-z0-9-]+` -> `/user/-`: other patterns are reduced with `regexp/syntax`
+  to their shortest simple match, which must match the original pattern (see
+  [limitations](limitations.md), Sampling limits)
+- anchors in the middle, flags other than a leading `(?i)`, classes without a safe
+  path character and other shapes stay unsupported (`VAR-PLAN-0002`)
 
 `use-regex` on any Ingress, or a `rewrite-target` anywhere on the host, turns on
 host-wide regex matching. Planning then adds a `case-flip` case for every

@@ -2,6 +2,7 @@ package plan
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -450,10 +451,10 @@ func TestBuildRegexSample(t *testing.T) {
 		{path: "/api/.*", wantPath: "/api/varco-probe"},
 		{path: "/api(/.*)", wantPath: "/api/varco-probe"},
 		{path: "/api(.*)", wantPath: "/api/varco-probe"},
-		{path: "/v[0-9]{1,3}/items/(.*)", wantFind: true},
-		{path: "^/a/[0-9]+$", wantFind: true},
-		{path: "/a/[0-9]+", wantFind: true},
-		{path: "/(a|b)", wantFind: true},
+		{path: "/v[0-9]{1,3}/items/(.*)", wantPath: "/v0/items/varco-probe"},
+		{path: "^/a/[0-9]+$", wantPath: "/a/0"},
+		{path: "/a/[0-9]+", wantPath: "/a/0"},
+		{path: "/(a|b)", wantPath: "/a"},
 		{path: "/api/(/|$).*", wantFind: true},
 		{path: "/api//(.*).*", wantFind: true},
 		{path: "/foo/(/|$)(.*)", wantFind: true},
@@ -1173,20 +1174,33 @@ func TestHelpers(t *testing.T) {
 		{pattern: "(?i)/api/v1/items(/|$)(.*).*", want: "/api/v1/items/varco-probe", ok: true},
 		{pattern: "(?i)/catalog(/|$)(.*).*", want: "/catalog/varco-probe", ok: true},
 		{pattern: "(?i)/api(/|$)", want: "/api/varco-probe", ok: true},
-		{pattern: "/[0-9]+", ok: false},
-		{pattern: "/a/[0-9]+", ok: false},
+		{pattern: "/[0-9]+", want: "/0", ok: true},
+		{pattern: "/a/[0-9]+", want: "/a/0", ok: true},
 		{pattern: "plain", ok: false},
-		{pattern: "/(a|b)", ok: false},
-		{pattern: "/(a|b).*", ok: false},
-		{pattern: "/x/(.*)/$", ok: false},
-		{pattern: "/api((/|$))(.*)", ok: false},
+		{pattern: "/(a|b)", want: "/a", ok: true},
+		{pattern: "/(a|b).*", want: "/a", ok: true},
+		{pattern: "/x/(.*)/$", want: "/x//", ok: true},
+		{pattern: "/api((/|$))(.*)", want: "/api/varco-probe", ok: true},
 		{pattern: "/api/(?i)foo", ok: false},
 		{pattern: "/a^b", ok: false},
 		{pattern: "/a$/b", ok: false},
 		{pattern: `/api/(.*)/\1`, ok: false},
 		{pattern: `/api/\1.*`, ok: false},
-		{pattern: "/health.*.*", ok: false},
-		{pattern: "/health.?", ok: false},
+		{pattern: "/health.*.*", want: "/health", ok: true},
+		{pattern: "/health.?", want: "/health", ok: true},
+		{pattern: "/api/v[0-9]+/.*", want: "/api/v0/varco-probe", ok: true},
+		{pattern: "/(en|it)/docs", want: "/en/docs", ok: true},
+		{pattern: "/user/[a-z0-9-]+", want: "/user/-", ok: true},
+		{pattern: `/files/.+\.pdf`, want: "/files/a.pdf", ok: true},
+		{pattern: "/v[0-9]{1,2}/items", want: "/v0/items", ok: true},
+		{pattern: "/(a|b)?/x", want: "//x", ok: true},
+		{pattern: `/static/.*\.(js|css)`, want: "/static/.js", ok: true},
+		{pattern: "/a/(?P<n>b)", want: "/a/b", ok: true},
+		{pattern: "/a\\b", ok: false},
+		{pattern: "/(?s)x", ok: false},
+		{pattern: "/[^a-zA-Z0-9._~-]", ok: false},
+		{pattern: "x", ok: false},
+		{pattern: "/" + strings.Repeat("a", 300), ok: false},
 	}
 	for _, test := range regexSamples {
 		got, ok := regexSample(test.pattern)
@@ -1240,6 +1254,46 @@ func TestHelpers(t *testing.T) {
 	if !containsRegexMeta("/a[0-9]") || containsRegexMeta("/a-b_c") {
 		t.Fatal("containsRegexMeta misclassifies a path")
 	}
+}
+
+func FuzzRegexSample(f *testing.F) {
+	for _, seed := range []string{
+		"/api/v[0-9]+/.*",
+		"/(en|it)/docs",
+		"/user/[a-z0-9-]+",
+		`/files/.+\.pdf`,
+		"/v[0-9]{1,2}/items",
+		"/(a|b)?/x",
+		`/static/.*\.(js|css)`,
+		"/a\\b",
+		"/(?s)x",
+		"/[^a-zA-Z0-9._~-]",
+		"x",
+		"/a/(?P<n>b)",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, pattern string) {
+		sample, ok := regexSample(pattern)
+		if !ok {
+			return
+		}
+		if !strings.HasPrefix(sample, "/") {
+			t.Fatalf("regexSample(%q) = %q, want leading /", pattern, sample)
+		}
+		for i := 0; i < len(sample); i++ {
+			if sample[i] < 0x20 || sample[i] == 0x7f {
+				t.Fatalf("regexSample(%q) = %q, contains control byte", pattern, sample)
+			}
+		}
+		re, err := regexp.Compile("(?i)^" + pattern)
+		if err != nil {
+			t.Fatalf("regexSample(%q) returned %q for uncompilable pattern: %v", pattern, sample, err)
+		}
+		if !re.MatchString(sample) {
+			t.Fatalf("regexSample(%q) = %q does not match the pattern", pattern, sample)
+		}
+	})
 }
 
 func TestPathTypeBehaviour(t *testing.T) {

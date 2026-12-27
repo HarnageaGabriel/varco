@@ -2,6 +2,8 @@ package plan
 
 import (
 	"fmt"
+	"regexp"
+	"regexp/syntax"
 	"strings"
 
 	"github.com/HarnageaGabriel/varco/internal/diag"
@@ -878,6 +880,22 @@ func regexSample(pattern string) (string, bool) {
 	if !strings.HasPrefix(candidate, "/") {
 		return "", false
 	}
+	if sample, ok := regexFastSample(candidate); ok {
+		return verifyRegexSample(pattern, sample)
+	}
+	if regexSuffixLiteralEndsInSlash(candidate) {
+		return "", false
+	}
+	sample, ok := regexTreeSample(candidate)
+	if !ok {
+		return "", false
+	}
+	return verifyRegexSample(pattern, sample)
+}
+
+// regexFastSample keeps the literal suffix forms varco sampled before
+// regexp/syntax was used.
+func regexFastSample(candidate string) (string, bool) {
 	if sample, ok, matched := regexSuffixSample(candidate); matched {
 		return sample, ok
 	}
@@ -896,8 +914,33 @@ func regexSample(pattern string) (string, bool) {
 	return candidate, true
 }
 
+var regexPathSuffixes = []string{"(/|$)(.*)", "(/|$)", "(/.*)", "/(.*)", "/.*", "(.*)"}
+
+// regexSuffixLiteralEndsInSlash preserves the old refusal of a suffix whose
+// literal prefix ends in "/": the suffix would demand a second slash.
+func regexSuffixLiteralEndsInSlash(candidate string) bool {
+	if refused, matched := regexSuffixRefusal(candidate); matched {
+		return refused
+	}
+	if base, trimmed := strings.CutSuffix(candidate, ".*"); trimmed {
+		if refused, matched := regexSuffixRefusal(base); matched {
+			return refused
+		}
+	}
+	return false
+}
+
+func regexSuffixRefusal(candidate string) (bool, bool) {
+	for _, suffix := range regexPathSuffixes {
+		if literal, ok := strings.CutSuffix(candidate, suffix); ok {
+			return literal == "" || strings.HasSuffix(literal, "/"), true
+		}
+	}
+	return false, false
+}
+
 func regexSuffixSample(candidate string) (string, bool, bool) {
-	for _, suffix := range []string{"(/|$)(.*)", "(/|$)", "(/.*)", "/(.*)", "/.*", "(.*)"} {
+	for _, suffix := range regexPathSuffixes {
 		if literal, ok := strings.CutSuffix(candidate, suffix); ok {
 			// A literal ending in "/" would make the suffix demand a second slash.
 			if literal == "" || strings.HasSuffix(literal, "/") || containsRegexMeta(literal) {
@@ -907,6 +950,252 @@ func regexSuffixSample(candidate string) (string, bool, bool) {
 		}
 	}
 	return "", false, false
+}
+
+const (
+	regexSampleMaxLen    = 255
+	regexSampleRepeatCap = 8
+	regexAnyCharSample   = "a"
+	// Sorted by rune so the first safe rune of a class is its lowest.
+	regexSafePathRunes = "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz~"
+)
+
+func verifyRegexSample(pattern, sample string) (string, bool) {
+	if len(sample) > regexSampleMaxLen || !strings.HasPrefix(sample, "/") {
+		return "", false
+	}
+	for i := 0; i < len(sample); i++ {
+		if sample[i] < 0x21 || sample[i] > 0x7e {
+			return "", false
+		}
+	}
+	re, err := regexp.Compile("(?i)^" + pattern)
+	if err != nil {
+		return "", false
+	}
+	loc := re.FindStringIndex(sample)
+	if loc == nil || loc[0] != 0 {
+		return "", false
+	}
+	if strings.HasSuffix(pattern, "$") && loc[1] != len(sample) {
+		return "", false
+	}
+	return sample, true
+}
+
+func regexTreeSample(candidate string) (string, bool) {
+	if regexHasInlineFlags(candidate) {
+		return "", false
+	}
+	re, err := syntax.Parse(candidate, syntax.Perl)
+	if err != nil || !regexTreeFlagsAllowed(re) {
+		return "", false
+	}
+	capRegexRepeats(re)
+	re = re.Simplify()
+	if prefix, kind, ok := regexTrailingWildcard(re); ok {
+		sample, ok := regexSampleNode(prefix, true, false)
+		if !ok {
+			return "", false
+		}
+		if strings.HasSuffix(sample, "/") {
+			return sample + probeSegment, true
+		}
+		if kind == regexWildcardGrouped {
+			return sample + "/" + probeSegment, true
+		}
+		return sample, true
+	}
+	return regexSampleNode(re, true, true)
+}
+
+// regexHasInlineFlags detects (?flags) and (?flags:...) after the leading
+// (?i) was trimmed. Named captures and non-capturing groups are allowed.
+func regexHasInlineFlags(pattern string) bool {
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '\\':
+			i++
+		case '[':
+			for i++; i < len(pattern); i++ {
+				if pattern[i] == '\\' {
+					i++
+				} else if pattern[i] == ']' {
+					break
+				}
+			}
+		case '(':
+			if i+2 < len(pattern) && pattern[i+1] == '?' {
+				j := i + 2
+				if pattern[j] == 'P' || pattern[j] == '<' || pattern[j] == ':' || pattern[j] == '=' || pattern[j] == '!' {
+					continue
+				}
+				k := j
+				for k < len(pattern) && (pattern[k] == '-' || strings.ContainsRune("imsU", rune(pattern[k]))) {
+					k++
+				}
+				if k > j && k < len(pattern) && (pattern[k] == ':' || pattern[k] == ')') {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func regexTreeFlagsAllowed(re *syntax.Regexp) bool {
+	if re.Flags&(syntax.FoldCase|syntax.DotNL|syntax.NonGreedy) != 0 {
+		return false
+	}
+	for _, sub := range re.Sub {
+		if !regexTreeFlagsAllowed(sub) {
+			return false
+		}
+	}
+	return true
+}
+
+func capRegexRepeats(re *syntax.Regexp) {
+	if re.Op == syntax.OpRepeat {
+		if re.Min > regexSampleRepeatCap {
+			re.Min = regexSampleRepeatCap
+		}
+		if re.Max > regexSampleRepeatCap {
+			re.Max = regexSampleRepeatCap
+		}
+	}
+	for _, sub := range re.Sub {
+		capRegexRepeats(sub)
+	}
+}
+
+const (
+	regexWildcardPlain = iota + 1
+	regexWildcardGrouped
+)
+
+func regexTrailingWildcard(re *syntax.Regexp) (*syntax.Regexp, int, bool) {
+	if re.Op != syntax.OpConcat || len(re.Sub) == 0 {
+		return nil, 0, false
+	}
+	kind, ok := regexWildcardKind(re.Sub[len(re.Sub)-1])
+	if !ok {
+		return nil, 0, false
+	}
+	prefix := *re
+	prefix.Sub = re.Sub[:len(re.Sub)-1]
+	return &prefix, kind, true
+}
+
+func regexWildcardKind(re *syntax.Regexp) (int, bool) {
+	if regexIsAnyStar(re) {
+		return regexWildcardPlain, true
+	}
+	if re.Op != syntax.OpCapture || len(re.Sub) != 1 {
+		return 0, false
+	}
+	inner := re.Sub[0]
+	if regexIsAnyStar(inner) {
+		return regexWildcardGrouped, true
+	}
+	if inner.Op == syntax.OpConcat && len(inner.Sub) == 2 && regexIsSlashLiteral(inner.Sub[0]) && regexIsAnyStar(inner.Sub[1]) {
+		return regexWildcardGrouped, true
+	}
+	return 0, false
+}
+
+func regexIsAnyStar(re *syntax.Regexp) bool {
+	return re.Op == syntax.OpStar && len(re.Sub) == 1 && (re.Sub[0].Op == syntax.OpAnyChar || re.Sub[0].Op == syntax.OpAnyCharNotNL)
+}
+
+func regexIsSlashLiteral(re *syntax.Regexp) bool {
+	return re.Op == syntax.OpLiteral && len(re.Rune) == 1 && re.Rune[0] == '/'
+}
+
+func regexSampleNode(re *syntax.Regexp, leftEdge, rightEdge bool) (string, bool) {
+	switch re.Op {
+	case syntax.OpEmptyMatch:
+		return "", true
+	case syntax.OpNoMatch:
+		return "", false
+	case syntax.OpLiteral:
+		return string(re.Rune), true
+	case syntax.OpCharClass:
+		for i := 0; i < len(regexSafePathRunes); i++ {
+			r := rune(regexSafePathRunes[i])
+			if regexClassContains(re.Rune, r) {
+				return string(r), true
+			}
+		}
+		return "", false
+	case syntax.OpAnyChar, syntax.OpAnyCharNotNL:
+		return regexAnyCharSample, true
+	case syntax.OpBeginText:
+		if leftEdge {
+			return "", true
+		}
+		return "", false
+	case syntax.OpEndText:
+		if rightEdge {
+			return "", true
+		}
+		return "", false
+	case syntax.OpBeginLine, syntax.OpEndLine, syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+		return "", false
+	case syntax.OpCapture, syntax.OpPlus:
+		if len(re.Sub) != 1 {
+			return "", false
+		}
+		return regexSampleNode(re.Sub[0], leftEdge, rightEdge)
+	case syntax.OpStar, syntax.OpQuest:
+		return "", true
+	case syntax.OpRepeat:
+		if len(re.Sub) != 1 {
+			return "", false
+		}
+		n := re.Min
+		if n > regexSampleRepeatCap {
+			n = regexSampleRepeatCap
+		}
+		if n <= 0 {
+			return "", true
+		}
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			part, ok := regexSampleNode(re.Sub[0], leftEdge && n == 1, rightEdge && n == 1)
+			if !ok {
+				return "", false
+			}
+			b.WriteString(part)
+		}
+		return b.String(), true
+	case syntax.OpConcat:
+		var b strings.Builder
+		for i, sub := range re.Sub {
+			part, ok := regexSampleNode(sub, leftEdge && i == 0, rightEdge && i == len(re.Sub)-1)
+			if !ok {
+				return "", false
+			}
+			b.WriteString(part)
+		}
+		return b.String(), true
+	case syntax.OpAlternate:
+		if len(re.Sub) == 0 {
+			return "", false
+		}
+		return regexSampleNode(re.Sub[0], leftEdge, rightEdge)
+	default:
+		return "", false
+	}
+}
+
+func regexClassContains(ranges []rune, r rune) bool {
+	for i := 0; i+1 < len(ranges); i += 2 {
+		if r >= ranges[i] && r <= ranges[i+1] {
+			return true
+		}
+	}
+	return false
 }
 
 // joinNotes drops empty notes and joins the rest with a semicolon.

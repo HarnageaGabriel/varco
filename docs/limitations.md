@@ -140,11 +140,21 @@ warnings only when `result.Profile == plan.ProfileNginx`
 ## 3. Sampling limits
 
 **Regex paths are sampled, not enumerated.** A path that contains regex
-metacharacters is reduced to one literal request path, and only when the
-pattern has a literal prefix with an optional `(?i)` flag and `^` anchor and
-one of the suffixes `(/|$)(.*)`, `(/|$)`, `(/.*)`, `/(.*)`, `/.*` or `(.*)`,
-optionally followed by a trailing `.*`. Anything else
-is reported as `VAR-PLAN-0002` and produces no case at all, because "guessing a
+metacharacters is reduced to one literal request path. A literal prefix with an
+optional `(?i)` flag and `^` anchor followed by one of the suffixes
+`(/|$)(.*)`, `(/|$)`, `(/.*)`, `/(.*)`, `/.*` or `(.*)` (optionally followed by
+a trailing `.*`) becomes `<prefix>/varco-probe`. Any other pattern is parsed
+with Go's `regexp/syntax` and reduced to its shortest simple match: literals,
+character classes (the first safe path character in the class), `.`, groups, `?`
+and `*` (taken as empty), `+` (one occurrence), bounded repeats (the minimum, at
+most 8), and alternation (the first alternative only, so the other branches are
+not sampled). The sample must start with `/`, stay under 255 bytes, use only
+URL path characters, and match the original pattern; it is checked with
+`(?i)^` plus the pattern, because ingress-nginx matches regex paths as
+case-insensitive prefixes, and in full when the pattern ends with `$`. Anything
+else (an assertion such as `\b` or `^` in the middle, a flag other than a
+leading `(?i)`, a class without a safe character) is reported as
+`VAR-PLAN-0002` and produces no case at all, because "guessing a
 matching path would produce a case whose expected result nobody can state"
 ([ADR 0005](adr/0005-plan-case-families.md);
 [`internal/plan/nginx.go`](../internal/plan/nginx.go), `regexSample`).
