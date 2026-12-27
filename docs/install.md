@@ -45,6 +45,28 @@ before using `Expand-Archive`.
 `gh attestation verify` requires `gh auth login` or `GH_TOKEN`. Each archive
 also has an SBOM (Syft, SPDX/JSON) beside it as `<archive>.sbom.json`.
 
+## Container image
+
+Releases after 0.3.0 <!-- keep-version --> also publish a signed multi-architecture (`linux/amd64` and
+`linux/arm64`) image to `ghcr.io/harnageagabriel/varco`, tagged only with the
+release version. For example:
+
+```sh
+version=0.4.0
+image=ghcr.io/harnageagabriel/varco
+
+cosign verify \
+  --certificate-identity-regexp '^https://github\.com/HarnageaGabriel/varco/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "$image:$version"
+gh attestation verify "oci://$image:$version" --repo HarnageaGabriel/varco
+docker run --rm "$image:$version" version
+```
+
+The image contains `varco` only; it does not include `kubectl`, so it cannot
+run the Krew or `kubectl varco` installation path. The image is not claimed to
+be reproducible; verify its signature and provenance attestation instead.
+
 ## Go
 
 ```sh
