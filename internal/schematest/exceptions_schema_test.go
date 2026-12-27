@@ -18,6 +18,7 @@ var exceptionsExampleDocs = []string{
 	"../../docs/run.md",
 	"../../docs/cookbook.md",
 	"../../docs/ci.md",
+	"../../docs/troubleshooting.md",
 }
 
 // exceptionsTestdata are the checked-in exceptions files.
@@ -78,6 +79,11 @@ func TestExceptionsSchemaAgreesWithParser(t *testing.T) {
 		{
 			name:    "null match and expires",
 			content: "version: 1\nexceptions:\n  - id: x\n    reason: r\n    expires: null\n    match: null\n",
+			valid:   true,
+		},
+		{
+			name:    "null match fields",
+			content: "version: 1\nexceptions:\n  - id: x\n    reason: r\n    match:\n      host: null\n      field: null\n",
 			valid:   true,
 		},
 		{name: "missing version", content: "exceptions: []\n", valid: false},
@@ -222,7 +228,12 @@ func decodeYAML(t *testing.T, content string) any {
 func yamlForSchema(value any) any {
 	switch typed := value.(type) {
 	case time.Time:
-		return typed.Format("2006-01-02")
+		// A date-only scalar is a string for the schema; anything with a time
+		// keeps its full form so the pattern rejects it like the parser does.
+		if typed.Equal(typed.Truncate(24 * time.Hour)) {
+			return typed.Format("2006-01-02")
+		}
+		return typed.Format(time.RFC3339)
 	case map[string]any:
 		for name, item := range typed {
 			typed[name] = yamlForSchema(item)

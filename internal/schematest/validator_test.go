@@ -102,7 +102,7 @@ func (s *schema) check(value any, spec map[string]any, path string) []error {
 			}
 			expression, err := regexp.Compile(pattern)
 			if err != nil {
-				return append(problems, fmt.Errorf("%s: invalid pattern %q: %v", path, pattern, err))
+				return append(problems, fmt.Errorf("%s: invalid pattern %q: %w", path, pattern, err))
 			}
 			if !expression.MatchString(text) {
 				problems = append(problems, fmt.Errorf("%s: %q does not match %q", path, text, pattern))

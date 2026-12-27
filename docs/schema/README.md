@@ -49,7 +49,10 @@ every level (`additionalProperties: false`). It is as strict as the parser
 where JSON Schema can express it; it cannot express unique exception ids,
 `path.Match` glob validity of `match.host` and `match.path`, or real calendar
 validity of `expires` (the schema uses `format: date` and a `YYYY-MM-DD`
-pattern, and the parser also trims surrounding whitespace).
+pattern, and the parser also trims surrounding whitespace). The schema is
+stricter in one direction: the parser coerces a non-string YAML scalar such as
+`id: 123` and truncates `version: 1.5` to `1`, while the schema asks for
+strings and the integer `1`.
 
 Editors use it through a schema comment at the top of the YAML file:
 

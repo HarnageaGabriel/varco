@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/HarnageaGabriel/varco/tree/main/docs/schema/exceptions.schema.json",
   "title": "varco exceptions file",
-  "description": "The hand-written YAML exceptions file passed to `varco run --exceptions`. The format is validated by internal/policy.Load; unknown keys are rejected at every level. The schema cannot express what the parser checks beyond the document shape: unique exception ids, path.Match glob validity of match.host and match.path (and the YAML \"/\" rule), calendar validity of expires (format \"date\" is an annotation unless the validator asserts it), or surrounding whitespace trimmed from expires. The parser accepts an omitted or null exceptions list as empty and coerces non-string YAML scalars for string fields; the schema requires strings.",
+  "description": "The hand-written YAML exceptions file passed to `varco run --exceptions`. The format is validated by internal/policy.Load; unknown keys are rejected at every level. The schema cannot express what the parser checks beyond the document shape: unique exception ids, path.Match glob validity of match.host and match.path (and the YAML \"/\" rule), calendar validity of expires (format \"date\" is an annotation unless the validator asserts it), or surrounding whitespace trimmed from expires. The parser accepts an omitted or null exceptions list as empty and coerces non-string YAML scalars for string fields and a fractional version such as 1.5 to 1; the schema requires strings and the integer 1.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -64,23 +64,38 @@
           "properties": {
             "host": {
               "description": "A path.Match glob on the request host. The parser validates the glob; this schema cannot.",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "path": {
               "description": "A path.Match glob on the request path. The parser validates the glob; this schema cannot.",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "family": {
               "description": "An exact case family, for example trailing-slash or case-flip. Any string is accepted; the parser does not restrict the value.",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "case": {
               "description": "An exact case id.",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "field": {
               "description": "An exact comparator field name or a shorthand such as status, location, cookie, set-cookie, tls-version, certificate or header:<Name>. Any string is accepted; the parser does not restrict the value.",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         }
