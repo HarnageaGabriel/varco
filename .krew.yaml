@@ -3,7 +3,7 @@ kind: Plugin
 metadata:
   name: varco
 spec:
-  version: v0.1.4
+  version: v0.2.0
   homepage: https://github.com/HarnageaGabriel/varco
   shortDescription: Compare HTTP endpoint behavior across two deployments.
   description: |
@@ -15,41 +15,41 @@ spec:
         matchLabels:
           os: linux
           arch: amd64
-      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.1.4/varco_0.1.4_linux_amd64.tar.gz
-      sha256: f6ba5aff2aa9ae1d434c4ddc5104637781701b5b277ccf49f15065d05c048ce2
+      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.2.0/varco_0.2.0_linux_amd64.tar.gz
+      sha256: ee3861478a1f02aced0837d04db2221b2d4c994ce66a693f40e3e16814a16a1f
       bin: varco
     - selector:
         matchLabels:
           os: linux
           arch: arm64
-      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.1.4/varco_0.1.4_linux_arm64.tar.gz
-      sha256: b42f9fe64d33c272e0cb1b84b69f1d1fefe0db3359100a285db01c49d441e351
+      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.2.0/varco_0.2.0_linux_arm64.tar.gz
+      sha256: 3ff041aa49c3f70e86debfb2a3d025b6433c1495e0bbc06636af3f72a6ebe873
       bin: varco
     - selector:
         matchLabels:
           os: darwin
           arch: amd64
-      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.1.4/varco_0.1.4_darwin_amd64.tar.gz
-      sha256: 68a39681e7623d81b4a023aaaf63af773fac7b0d5837913d200dda91399e08b9
+      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.2.0/varco_0.2.0_darwin_amd64.tar.gz
+      sha256: 441a1c23de65b8222a01da82324f2e9f2dcb11ca4c3b98a115750c56915c24d6
       bin: varco
     - selector:
         matchLabels:
           os: darwin
           arch: arm64
-      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.1.4/varco_0.1.4_darwin_arm64.tar.gz
-      sha256: c315b95837050bc471896e48b7c5b95ddbfd2d213fe616487db1f9495ca942a0
+      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.2.0/varco_0.2.0_darwin_arm64.tar.gz
+      sha256: e01cce4cd78659cb3ff8353b5f7db91f009f5628bdfb3e563b582faed0de26e0
       bin: varco
     - selector:
         matchLabels:
           os: windows
           arch: amd64
-      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.1.4/varco_0.1.4_windows_amd64.zip
-      sha256: 48bc33714a04fb5d27dbe34edd9ea26265dff87de15aef91520c65d34d9834e7
+      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.2.0/varco_0.2.0_windows_amd64.zip
+      sha256: e609e5410941e11493efc7a90858ac9f4f9e04460aa0e6d2dea6690d53318baa
       bin: varco.exe
     - selector:
         matchLabels:
           os: windows
           arch: arm64
-      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.1.4/varco_0.1.4_windows_arm64.zip
-      sha256: ed3c6514375fb94d183472e5a400f56d865c943036f557a15f5ad4b7c5fd6ac1
+      uri: https://github.com/HarnageaGabriel/varco/releases/download/v0.2.0/varco_0.2.0_windows_arm64.zip
+      sha256: c42ecf5637757ab1b049cd7c4e02284131624b4c842d0d15d45aec584fe77c70
       bin: varco.exe

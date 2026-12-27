@@ -42,5 +42,5 @@ jobs:
           new: ${{ inputs.new_ip }}
           manifests: manifests
           exceptions: varco/exceptions.yaml
-          version: v0.1.4
+          version: v0.2.0
           allow-inconclusive: 'false'
