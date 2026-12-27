@@ -7,14 +7,16 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // schema is a minimal JSON Schema validator. It implements the draft 2020-12
 // keywords the published varco schemas use and nothing else: type, const,
-// enum, required, properties, additionalProperties, items and a local $ref
-// into #/$defs. A document it accepts is therefore also accepted by a
+// enum, minLength, pattern, required, properties, additionalProperties, items
+// and a local $ref into #/$defs. A document it accepts is therefore also accepted by a
 // standard validator, and a document it rejects is rejected for the reason it
 // names.
 type schema struct {
@@ -85,6 +87,26 @@ func (s *schema) check(value any, spec map[string]any, path string) []error {
 		}
 		if !matched {
 			return append(problems, fmt.Errorf("%s: %v is not one of %v", path, value, allowed))
+		}
+	}
+	if text, ok := value.(string); ok {
+		if raw, ok := spec["minLength"]; ok {
+			if minimum, ok := toNumber(raw); ok && float64(utf8.RuneCountInString(text)) < minimum {
+				problems = append(problems, fmt.Errorf("%s: shorter than minLength %v", path, raw))
+			}
+		}
+		if raw, ok := spec["pattern"]; ok {
+			pattern, ok := raw.(string)
+			if !ok {
+				return append(problems, errors.New(path+": pattern must be a string"))
+			}
+			expression, err := regexp.Compile(pattern)
+			if err != nil {
+				return append(problems, fmt.Errorf("%s: invalid pattern %q: %w", path, pattern, err))
+			}
+			if !expression.MatchString(text) {
+				problems = append(problems, fmt.Errorf("%s: %q does not match %q", path, text, pattern))
+			}
 		}
 	}
 	switch typed := value.(type) {

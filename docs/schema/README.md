@@ -1,13 +1,16 @@
 # JSON Schemas
 
-varco publishes one JSON Schema for each of its two machine-readable outputs.
-Both documents are plain [JSON Schema draft 2020-12](https://json-schema.org/specification-links#2020-12)
-files, and both carry `schema_version: 1`.
+varco publishes one JSON Schema for each of its two machine-readable outputs,
+plus one for the hand-written exceptions file passed to `varco run --exceptions`.
+All three documents are plain [JSON Schema draft 2020-12](https://json-schema.org/specification-links#2020-12)
+files; the two outputs carry `schema_version: 1` and the exceptions file
+carries `version: 1`.
 
-| Output | Schema | `$id` |
+| Document | Schema | `$id` |
 |---|---|---|
 | `varco plan --format json` | [plan.schema.json](plan.schema.json) | `https://github.com/HarnageaGabriel/varco/tree/main/docs/schema/plan.schema.json` |
 | `varco run --format json` | [run-report.schema.json](run-report.schema.json) | `https://github.com/HarnageaGabriel/varco/tree/main/docs/schema/run-report.schema.json` |
+| Exceptions file (`varco run --exceptions`) | [exceptions.schema.json](exceptions.schema.json) | `https://github.com/HarnageaGabriel/varco/tree/main/docs/schema/exceptions.schema.json` |
 
 The schemas describe the envelope only: the field names, their types, the
 closed lists of outcomes, verdicts, case families, methods and body policies,
@@ -35,6 +38,30 @@ npx ajv-cli@5 validate -s docs/schema/run-report.schema.json -d report.json --sp
 `ajv-cli` reads the data file by its extension, so the file it validates has
 to end in `.json`. `check-jsonschema` accepts any extension and globs.
 
+## Exceptions file schema
+
+`exceptions.schema.json` describes the YAML exceptions file documented in
+[run.md](../run.md#exceptions-file). It follows the parser in
+[`internal/policy`](../../internal/policy/policy.go): `version` is required
+and must be `1`, `exceptions` is a list of entries with required `id` and
+`reason` and optional `expires` and `match`, and unknown keys are rejected at
+every level (`additionalProperties: false`). It is as strict as the parser
+where JSON Schema can express it; it cannot express unique exception ids,
+`path.Match` glob validity of `match.host` and `match.path`, or real calendar
+validity of `expires` (the schema uses `format: date` and a `YYYY-MM-DD`
+pattern, and the parser also trims surrounding whitespace). The schema is
+stricter in one direction: the parser coerces a non-string YAML scalar such as
+`id: 123` and truncates `version: 1.5` to `1`, while the schema asks for
+strings and the integer `1`.
+
+Editors use it through a schema comment at the top of the YAML file:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/HarnageaGabriel/varco/main/docs/schema/exceptions.schema.json
+version: 1
+exceptions: []
+```
+
 ## Using the schemas in CI
 
 A CI job that keeps the published schemas honest needs no new dependency of
@@ -56,9 +83,12 @@ JSON golden of the plan and run output against its schema with a small
 standard-library validator, and it proves that the schemas reject a missing
 required field, a wrong type and an unknown enum value. The validator
 implements only the keywords these schemas use (`type`, `const`, `enum`,
-`required`, `properties`, `additionalProperties`, `items` and a local `$ref`
-into `#/$defs`), so it is not a general JSON Schema implementation; use a
-standard validator for anything else.
+`minLength`, `pattern`, `required`, `properties`, `additionalProperties`,
+`items` and a local `$ref` into `#/$defs`), so it is not a general JSON Schema
+implementation; use a standard validator for anything else. It also checks
+every exceptions example in the docs and `testdata/` against the schema and
+against the parser, including that both accept and reject the same documents
+on the rules the schema can express.
 
 ## Compatibility promise
 

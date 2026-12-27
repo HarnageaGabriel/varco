@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/HarnageaGabriel/varco/tree/main/docs/schema/exceptions.schema.json",
+  "title": "varco exceptions file",
+  "description": "The hand-written YAML exceptions file passed to `varco run --exceptions`. The format is validated by internal/policy.Load; unknown keys are rejected at every level. The schema cannot express what the parser checks beyond the document shape: unique exception ids, path.Match glob validity of match.host and match.path (and the YAML \"/\" rule), calendar validity of expires (format \"date\" is an annotation unless the validator asserts it), or surrounding whitespace trimmed from expires. The parser accepts an omitted or null exceptions list as empty and coerces non-string YAML scalars for string fields and a fractional version such as 1.5 to 1; the schema requires strings and the integer 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "version": {
+      "description": "The exceptions file format version. Must be 1.",
+      "type": "integer",
+      "const": 1
+    },
+    "exceptions": {
+      "description": "The exceptions that accept observed differences. Omitted or null means no exceptions.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/exception"
+      }
+    }
+  },
+  "$defs": {
+    "exception": {
+      "description": "One accepted difference, with its reason.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "description": "A unique, non-empty exception id shown in the report. Uniqueness is checked by the parser, not by this schema.",
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "description": "A non-empty sentence a reviewer reads in the report.",
+          "type": "string",
+          "minLength": 1
+        },
+        "expires": {
+          "description": "An optional YYYY-MM-DD date after which the exception stops applying. The parser also trims surrounding whitespace and rejects impossible calendar dates; the schema only expresses a date string.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "match": {
+          "description": "Selects the cases and differences the exception applies to. Every present field must match; an omitted field matches anything. An omitted or null match matches anything.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "host": {
+              "description": "A path.Match glob on the request host. The parser validates the glob; this schema cannot.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "description": "A path.Match glob on the request path. The parser validates the glob; this schema cannot.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "family": {
+              "description": "An exact case family, for example trailing-slash or case-flip. Any string is accepted; the parser does not restrict the value.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "case": {
+              "description": "An exact case id.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "field": {
+              "description": "An exact comparator field name or a shorthand such as status, location, cookie, set-cookie, tls-version, certificate or header:<Name>. Any string is accepted; the parser does not restrict the value.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

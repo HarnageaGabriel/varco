@@ -14,6 +14,8 @@ const (
 	planSchemaPath = "../../docs/schema/plan.schema.json"
 	// runSchemaPath is the published schema of `varco run --format json`.
 	runSchemaPath = "../../docs/schema/run-report.schema.json"
+	// exceptionsSchemaPath is the published schema of the exceptions file.
+	exceptionsSchemaPath = "../../docs/schema/exceptions.schema.json"
 	// runGoldenPath is the golden of a run report.
 	runGoldenPath = "../../testdata/run/json.golden"
 	// planGoldenPath is the golden of a plan.
@@ -188,6 +190,10 @@ func TestPublishedSchemasDeclareTheirIdentity(t *testing.T) {
 			path: runSchemaPath,
 			id:   "https://github.com/HarnageaGabriel/varco/tree/main/docs/schema/run-report.schema.json",
 		},
+		{
+			path: exceptionsSchemaPath,
+			id:   "https://github.com/HarnageaGabriel/varco/tree/main/docs/schema/exceptions.schema.json",
+		},
 	} {
 		t.Run(test.path, func(t *testing.T) {
 			root := decodeObject(t, test.path)
@@ -210,7 +216,7 @@ func TestPublishedSchemasDeclareTheirIdentity(t *testing.T) {
 // loadSchemas loads every published schema the tests use.
 func loadSchemas(t *testing.T) map[string]*schema {
 	t.Helper()
-	paths := []string{planSchemaPath, runSchemaPath}
+	paths := []string{planSchemaPath, runSchemaPath, exceptionsSchemaPath}
 	loaded := make(map[string]*schema, len(paths))
 	for _, path := range paths {
 		loaded[path] = loadSchemaOrFail(t, path)
