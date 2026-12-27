@@ -4,6 +4,30 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+Reports and TLS release. `varco run` now writes reports for GitHub step summaries and JUnit consumers, compares which TLS versions and which ALPN protocol each endpoint negotiates, and samples more regex paths. The new TLS checks add handshakes to production endpoints and count against `--max-requests`; read the Changed section before upgrading a CI gate.
+
+### Added
+
+- Add `varco run --format markdown` for GitHub step summaries and PR comments. Values from the endpoints are rendered as code spans so they cannot create mentions, links or issue references.
+- Add `varco run --format junit` for GitLab, Jenkins and other JUnit consumers.
+- Add a JSON Schema for the exceptions file ([docs/schema/exceptions.schema.json](docs/schema/exceptions.schema.json)) for editor completion and validation.
+- Add `varco completion bash|zsh|fish|powershell`.
+- Compare the TLS protocol versions each https endpoint accepts (`tls.versions-accepted`, `VAR-CMP-0009`): one handshake per version, once per endpoint and server name per run, no application data. A network failure on one version makes the check inconclusive instead of a difference.
+- Compare the ALPN protocol each https endpoint negotiates (`alpn.negotiated`, `VAR-CMP-0010`): one more handshake offering `h2` and `http/1.1`. No HTTP/2 request is sent.
+- Sample more regex paths with `regexp/syntax`, such as `/api/v[0-9]+/.*`, `/(en|it)/docs` and `/files/.+\.pdf`: the sample is checked against the original pattern and limited to safe path characters; anything else stays `VAR-PLAN-0002`.
+- Run the composite action end to end in CI against two local servers, and cross-build for linux, darwin and windows on arm64 on every pull request; the nightly race tests also run on macOS.
+
+### Changed
+
+- The TLS version and ALPN handshakes count against `--max-requests` and the rate limit (five per endpoint and server name, reserved when the case is scheduled) and are listed by `--dry-run`. A run that used to be EQUIVALENT can now be DIFFERENT when the two endpoints accept different TLS versions or negotiate different ALPN protocols; accept it with an exception on `tls.versions-accepted` or `alpn.negotiated`.
+- The TLS 1.0 and 1.1 handshakes offer deprecated versions to the endpoints and can appear in IDS, WAF or server logs as weak-protocol probes.
+
+### Fixed
+
+- An IPv6 endpoint with an invalid zone (found by the nightly fuzz run) was accepted and then failed to parse again; it is now rejected.
+
 ## [0.2.0] - 2026-12-27
 
 Gateway API release. varco now reads the output of ingress2gateway, so the same checks that prove a new ingress controller answers like ingress-nginx also prove a migration to Gateway API. Ingress-only plans change only where a regex path is now sampled or refused (see Added and Changed) and where a `GRPCRoute`, `TCPRoute`, `TLSRoute` or `UDPRoute` sits beside the Ingress, which adds a `VAR-PLAN-0012` warning.
