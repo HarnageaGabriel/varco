@@ -92,6 +92,40 @@ func hostileJUnitReport() model.RunReport {
 	}
 }
 
+func collisionJUnitReport() model.RunReport {
+	return model.RunReport{
+		SchemaVersion: 1,
+		Verdict:       model.OutcomeDifferent,
+		Coverage:      model.Coverage{Planned: 4, Executed: 4, Equivalent: 2, Different: 2},
+		Cases: []model.Evaluation{
+			{CaseID: "111111111111", Host: "shop.example.com", Method: "GET", Path: "/cart", Family: "host-variant", Outcome: model.OutcomeEquivalent},
+			{
+				CaseID:  "222222222222",
+				Host:    "shop.example.com",
+				Method:  "GET",
+				Path:    "/cart",
+				Family:  "host-variant",
+				Outcome: model.OutcomeDifferent,
+				Differences: []model.Difference{
+					{Code: diag.CodeCompareStatus, Field: "status", Old: "200", New: "404"},
+				},
+			},
+			{CaseID: "333333333333", Host: "shop.example.com", Method: "GET", Path: "/cart", Family: "host-variant", Outcome: model.OutcomeEquivalent},
+			{
+				CaseID:  "444444444444",
+				Host:    "shop.example.com",
+				Method:  "GET",
+				Path:    "/orders",
+				Family:  "rewrite",
+				Outcome: model.OutcomeDifferent,
+				Differences: []model.Difference{
+					{Code: diag.CodeCompareStatus, Field: "status", Old: "200", New: "301"},
+				},
+			},
+		},
+	}
+}
+
 func TestRunJUnitGoldens(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -104,6 +138,7 @@ func TestRunJUnitGoldens(t *testing.T) {
 		{"skipped", "junit_skipped.golden", skippedJUnitReport},
 		{"multihost", "junit_multihost.golden", multihostJUnitReport},
 		{"hostile", "junit_hostile.golden", hostileJUnitReport},
+		{"collision", "junit_collision.golden", collisionJUnitReport},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -295,5 +330,132 @@ func TestRunJUnitHostileInert(t *testing.T) {
 	}
 	if output != second.String() {
 		t.Fatal("junit output is not deterministic")
+	}
+}
+
+func TestRunJUnitTruncatesLongValues(t *testing.T) {
+	longHost := strings.Repeat("é", junitNameLimit+50)
+	longPath := strings.Repeat("🔥", junitNameLimit+50)
+	longOld := strings.Repeat("é", junitValueLimit+100)
+	longNew := strings.Repeat("\x1b", junitValueLimit+100)
+	report := model.RunReport{
+		SchemaVersion: 1,
+		Verdict:       model.OutcomeDifferent,
+		Coverage:      model.Coverage{Planned: 1, Executed: 1, Different: 1},
+		Cases: []model.Evaluation{{
+			CaseID:  "truncate",
+			Host:    longHost,
+			Method:  "GET",
+			Path:    longPath,
+			Family:  "base",
+			Outcome: model.OutcomeDifferent,
+			Differences: []model.Difference{
+				{Code: diag.CodeCompareHeader, Field: "header.x", Old: longOld, New: longNew},
+				{Code: diag.CodeCompareHeader, Field: "header.y", Old: longOld, New: longNew, Accepted: true, Reason: "ok", ExceptionID: "ex"},
+			},
+		}},
+	}
+	var buffer bytes.Buffer
+	if err := RunJUnit(&buffer, report, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(buffer.String()) {
+		t.Fatal("junit output is not valid UTF-8")
+	}
+	var document junitGoldenDocument
+	if err := xml.Unmarshal(buffer.Bytes(), &document); err != nil {
+		t.Fatalf("junit output is not well-formed XML: %v", err)
+	}
+	if len(document.Suites) != 1 || len(document.Suites[0].Cases) != 1 {
+		t.Fatalf("document = %+v", document)
+	}
+	suite := document.Suites[0]
+	testcase := suite.Cases[0]
+	for _, value := range []string{suite.Name, testcase.Classname, testcase.Name} {
+		if utf8.RuneCountInString(value) > junitNameLimit {
+			t.Fatalf("attribute value has %d runes, want at most %d", utf8.RuneCountInString(value), junitNameLimit)
+		}
+	}
+	if testcase.Failure == nil || testcase.SystemOut == nil {
+		t.Fatalf("testcase = %+v", testcase)
+	}
+	for _, text := range []string{testcase.Failure.Text, *testcase.SystemOut} {
+		if strings.Count(text, "... (truncated ") != 2 {
+			t.Fatalf("text = %q, want two truncation markers", text)
+		}
+		for index := 0; index < len(text); index++ {
+			if text[index] != '\\' {
+				continue
+			}
+			if index+3 >= len(text) || text[index+1] != 'x' || !isHexDigit(text[index+2]) || !isHexDigit(text[index+3]) {
+				t.Fatalf("text has a cut escape at %d: %q", index, text[index:])
+			}
+		}
+	}
+}
+
+func isHexDigit(char byte) bool {
+	return char >= '0' && char <= '9' || char >= 'a' && char <= 'f' || char >= 'A' && char <= 'F'
+}
+
+func TestRunJUnitGroupsSuitesByEscapedHost(t *testing.T) {
+	report := model.RunReport{
+		SchemaVersion: 1,
+		Verdict:       model.OutcomeEquivalent,
+		Coverage:      model.Coverage{Planned: 2, Executed: 2, Equivalent: 2},
+		Cases: []model.Evaluation{
+			{CaseID: "raw-control", Host: "api.example.com\x1b", Method: "GET", Path: "/a", Family: "base", Outcome: model.OutcomeEquivalent},
+			{CaseID: "literal-escape", Host: `api.example.com\x1b`, Method: "GET", Path: "/b", Family: "base", Outcome: model.OutcomeEquivalent},
+		},
+	}
+	var buffer bytes.Buffer
+	if err := RunJUnit(&buffer, report, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var document junitGoldenDocument
+	if err := xml.Unmarshal(buffer.Bytes(), &document); err != nil {
+		t.Fatalf("junit output is not well-formed XML: %v\n%s", err, buffer.String())
+	}
+	if len(document.Suites) != 1 {
+		t.Fatalf("suites = %d, want 1:\n%s", len(document.Suites), buffer.String())
+	}
+	suite := document.Suites[0]
+	if suite.Name != `api.example.com\x1b` || suite.Tests != 2 || len(suite.Cases) != 2 {
+		t.Fatalf("suite = %+v", suite)
+	}
+	for _, testcase := range suite.Cases {
+		if testcase.Classname != suite.Name {
+			t.Fatalf("classname = %q, want %q", testcase.Classname, suite.Name)
+		}
+	}
+}
+
+func TestRunJUnitRepeatedCaseIDs(t *testing.T) {
+	report := model.RunReport{
+		SchemaVersion: 1,
+		Verdict:       model.OutcomeEquivalent,
+		Coverage:      model.Coverage{Planned: 2, Executed: 2, Equivalent: 2},
+		Cases: []model.Evaluation{
+			{CaseID: "same", Host: "api.example.com", Method: "GET", Path: "/a", Family: "base", Outcome: model.OutcomeEquivalent},
+			{CaseID: "same", Host: "api.example.com", Method: "GET", Path: "/a", Family: "base", Outcome: model.OutcomeEquivalent},
+		},
+	}
+	var buffer bytes.Buffer
+	if err := RunJUnit(&buffer, report, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var document junitGoldenDocument
+	if err := xml.Unmarshal(buffer.Bytes(), &document); err != nil {
+		t.Fatal(err)
+	}
+	if len(document.Suites) != 1 || len(document.Suites[0].Cases) != 2 {
+		t.Fatalf("document = %+v", document)
+	}
+	names := []string{document.Suites[0].Cases[0].Name, document.Suites[0].Cases[1].Name}
+	want := []string{"GET /a [base] (same)", "GET /a [base] (same)#2"}
+	for index := range want {
+		if names[index] != want[index] {
+			t.Fatalf("names = %v, want %v", names, want)
+		}
 	}
 }

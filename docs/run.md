@@ -345,7 +345,11 @@ with their exception id and reason and do not fail the case. Plan findings and
 warnings are not test cases and are omitted. Every value is redacted and
 control-escaped like the table output, then XML-escaped (`<`, `&` and invisible
 control bytes as visible `\xNN` text), and `message` attributes are capped at
-200 runes. A run with zero cases writes a valid document with `tests="0"` and
+200 runes. Suite `name`, testcase `classname` and testcase `name` are capped at
+512 runes; duplicate testcase names within a suite get ` (<case id>)` appended,
+with `#2`, `#3` for repeated ids, and suites group by the escaped host text.
+Each difference `old`/`new` value in a failure or `system-out` body is capped at
+2048 runes with `... (truncated N runes)` appended. A run with zero cases writes a valid document with `tests="0"` and
 no `<testsuite>`. `varco run` still exits `1` on `DIFFERENT` and `3` on
 `INCONCLUSIVE`, so publish the report before failing the step:
 
