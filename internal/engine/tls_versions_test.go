@@ -3,8 +3,10 @@ package engine
 import (
 	"context"
 	"crypto/tls"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +17,60 @@ import (
 	"github.com/HarnageaGabriel/varco/internal/probe"
 	"github.com/HarnageaGabriel/varco/internal/result"
 )
+
+// TLS version probes are keyed by the SNI actually sent; an empty SNI does not
+// fall back to the Host header, so (Host=a, SNI="") and (Host=b, SNI=a) are
+// two distinct probes.
+func TestRunTLSVersionsKeyUsesWireSNI(t *testing.T) {
+	cases := []model.ProbeCase{
+		httpsCase("a", "a.example.com", "", "/a"),
+		httpsCase("b", "b.example.com", "a.example.com", "/b"),
+	}
+	var mu sync.Mutex
+	calls := map[string]int{}
+	config := RunConfig{
+		Cases:       cases,
+		Old:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.1", 443)},
+		New:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
+		Rate:        10000,
+		Concurrency: 1,
+		Now:         runNow,
+		TLSVersions: func(ctx context.Context, request probe.TLSVersionsRequest) (result.TLSVersions, error) {
+			mu.Lock()
+			calls[request.Endpoint.String()+"|"+request.SNI]++
+			mu.Unlock()
+			for range 4 {
+				if request.BeforeHandshake != nil {
+					if err := request.BeforeHandshake(ctx); err != nil {
+						return result.TLSVersions{}, err
+					}
+				}
+			}
+			return result.TLSVersions{Accepted: []string{"TLS1.2", "TLS1.3"}}, nil
+		},
+	}
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(64)}, okProbe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeEquivalent {
+		t.Fatalf("verdict = %s, want EQUIVALENT", report.Verdict)
+	}
+	want := map[string]int{
+		"10.0.0.1:443|":              1,
+		"10.0.0.1:443|a.example.com": 1,
+		"10.0.0.2:443|":              1,
+		"10.0.0.2:443|a.example.com": 1,
+	}
+	for key, count := range want {
+		if calls[key] != count {
+			t.Fatalf("TLS version probes = %v, want %v", calls, want)
+		}
+	}
+	if len(calls) != len(want) {
+		t.Fatalf("TLS version probes = %v, want %v", calls, want)
+	}
+}
 
 func httpsCase(id, host, sni, path string) model.ProbeCase {
 	return model.ProbeCase{ID: id, Host: host, SNI: sni, Scheme: "https", Method: "GET", Path: path, Family: "base"}
@@ -201,8 +257,9 @@ func TestRunTLSVersionsAcceptedByException(t *testing.T) {
 	}
 }
 
-// Source: docs/adr/0013-one-sided-probe-failure.md; a one-sided TLS handshake
-// failure in the version probe is a difference with VAR-CMP-0008.
+// Source: docs/adr/0013-one-sided-probe-failure.md; a one-sided timeout in the
+// version probe takes the one-sided failure path (VAR-CMP-0008), not a
+// tls.versions-accepted set difference.
 func TestRunTLSVersionsOneSidedFailure(t *testing.T) {
 	config := RunConfig{
 		Cases:       []model.ProbeCase{httpsCase("a", "api.example.com", "api.example.com", "/")},
@@ -213,7 +270,7 @@ func TestRunTLSVersionsOneSidedFailure(t *testing.T) {
 		Now:         runNow,
 		TLSVersions: func(_ context.Context, request probe.TLSVersionsRequest) (result.TLSVersions, error) {
 			if request.Endpoint.Addr.String() == "10.0.0.2" {
-				return result.TLSVersions{}, tls.AlertError(70)
+				return result.TLSVersions{}, context.DeadlineExceeded
 			}
 			return result.TLSVersions{Accepted: []string{"TLS1.2"}}, nil
 		},
@@ -226,7 +283,72 @@ func TestRunTLSVersionsOneSidedFailure(t *testing.T) {
 		t.Fatalf("verdict = %s, want DIFFERENT", report.Verdict)
 	}
 	difference := report.Cases[0].Differences[0]
-	if difference.Code != diag.CodeCompareProbe || difference.Field != "probe.handshake" {
+	if difference.Code != diag.CodeCompareProbe || difference.Field != "probe.timeout" {
+		t.Fatalf("difference = %+v", difference)
+	}
+	for _, difference := range report.Cases[0].Differences {
+		if difference.Field == "tls.versions-accepted" {
+			t.Fatalf("unexpected set difference: %+v", difference)
+		}
+	}
+}
+
+// Source: docs/adr/0013-one-sided-probe-failure.md; a one-sided connection
+// close during the version probe stays INCONCLUSIVE with VAR-NET-0001, not a
+// set difference.
+func TestRunTLSVersionsInconclusiveError(t *testing.T) {
+	config := RunConfig{
+		Cases:       []model.ProbeCase{httpsCase("a", "api.example.com", "api.example.com", "/")},
+		Old:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.1", 443)},
+		New:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
+		Rate:        10000,
+		Concurrency: 1,
+		Now:         runNow,
+		TLSVersions: func(_ context.Context, request probe.TLSVersionsRequest) (result.TLSVersions, error) {
+			if request.Endpoint.Addr.String() == "10.0.0.2" {
+				return result.TLSVersions{}, io.EOF
+			}
+			return result.TLSVersions{Accepted: []string{"TLS1.2"}}, nil
+		},
+	}
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(64)}, okProbe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeInconclusive {
+		t.Fatalf("verdict = %s, want INCONCLUSIVE", report.Verdict)
+	}
+	if len(report.Cases[0].Differences) != 0 || !strings.Contains(report.Cases[0].Error, string(diag.CodeEndpointUnreachable)) {
+		t.Fatalf("case = %+v", report.Cases[0])
+	}
+}
+
+// Source: docs/limitations.md TLS section; a fully refused endpoint is a valid
+// empty accepted set that compares as a set under VAR-CMP-0009.
+func TestRunTLSVersionsFullyRefusedSetDifference(t *testing.T) {
+	config := RunConfig{
+		Cases:       []model.ProbeCase{httpsCase("a", "api.example.com", "api.example.com", "/")},
+		Old:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.1", 443)},
+		New:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
+		Rate:        10000,
+		Concurrency: 1,
+		Now:         runNow,
+		TLSVersions: func(_ context.Context, request probe.TLSVersionsRequest) (result.TLSVersions, error) {
+			if request.Endpoint.Addr.String() == "10.0.0.2" {
+				return result.TLSVersions{Accepted: []string{}, Refusal: "TLS handshake failure"}, nil
+			}
+			return result.TLSVersions{Accepted: []string{"TLS1.2"}}, nil
+		},
+	}
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(64)}, okProbe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeDifferent {
+		t.Fatalf("verdict = %s, want DIFFERENT", report.Verdict)
+	}
+	difference := report.Cases[0].Differences[0]
+	if difference.Code != diag.CodeCompareTLSVersions || difference.Field != "tls.versions-accepted" || difference.Old != "TLS1.2" || difference.New != "(none)" {
 		t.Fatalf("difference = %+v", difference)
 	}
 }
@@ -252,5 +374,36 @@ func TestDryRunTLSVersionHandshakes(t *testing.T) {
 	config.MaxRequests = 9
 	if requests = DryRun(config); len(requests) != 0 {
 		t.Fatalf("requests with max-requests 9 = %d, want 0", len(requests))
+	}
+}
+
+// Source: docs/run.md Dry run; an empty SNI is its own key, so (Host=a, SNI="")
+// and (Host=b, SNI=a) both list their TLS version handshakes.
+func TestDryRunTLSVersionEmptySNIKey(t *testing.T) {
+	config := RunConfig{
+		Cases: []model.ProbeCase{
+			httpsCase("a", "a.example.com", "", "/a"),
+			httpsCase("b", "b.example.com", "a.example.com", "/b"),
+		},
+		Old: Endpoints{HTTPS: mustEndpoint(t, "10.0.0.1", 443)},
+		New: Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
+	}
+	requests := DryRun(config)
+	if len(requests) != 20 {
+		t.Fatalf("requests = %d, want 20 (4 HTTP + 16 TLS handshakes)", len(requests))
+	}
+	lines := make(map[string]bool)
+	for _, request := range requests {
+		lines[request.Line()] = true
+	}
+	for _, want := range []string{
+		"old https 10.0.0.1:443 TLS1.0 a.example.com - -",
+		"old https 10.0.0.1:443 TLS1.0 b.example.com a.example.com -",
+		"new https 10.0.0.2:443 TLS1.3 a.example.com - -",
+		"new https 10.0.0.2:443 TLS1.3 b.example.com a.example.com -",
+	} {
+		if !lines[want] {
+			t.Fatalf("dry run is missing %q", want)
+		}
 	}
 }

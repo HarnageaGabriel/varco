@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/HarnageaGabriel/varco/internal/diag"
@@ -39,8 +40,14 @@ type TLSVersionsRequest struct {
 // TLSVersions opens one connection per TLS protocol version (1.0, 1.1, 1.2 and
 // 1.3) and records which versions the endpoint accepted, without sending any
 // HTTP request. SNI handling, InsecureSkipVerify and the dial timeout match Do.
-// When no version is accepted the result carries only a short classified
-// refusal reason and the returned error wraps the last failed handshake.
+// A version counts as refused only when the server answers the ClientHello
+// with a TLS alert that means refusal (protocol_version, handshake_failure,
+// insufficient_security or illegal_parameter). When every version is refused
+// that way the result carries the empty accepted set and a short classified
+// refusal reason, with a nil error. Any other handshake failure (timeout,
+// connection reset or close, dial error, a non-TLS peer, another alert) makes
+// the check inconclusive: TLSVersions returns no set and an error whose text is
+// only the classified short reason.
 func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVersions, error) {
 	if !ValidWireSNI(request.SNI) {
 		return result.TLSVersions{}, diagnosticError(diag.CodeInvalidFlag, fmt.Sprintf("invalid TLS SNI server name (length %d)", len(request.SNI)), nil)
@@ -49,7 +56,7 @@ func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVer
 		request.Timeout = defaultTimeout
 	}
 	accepted := make([]string, 0, len(tlsProtocolVersions))
-	var firstErr error
+	var refusalErr error
 	for _, candidate := range tlsProtocolVersions {
 		if request.BeforeHandshake != nil {
 			if err := request.BeforeHandshake(ctx); err != nil {
@@ -64,15 +71,71 @@ func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVer
 		if ctx.Err() != nil {
 			return result.TLSVersions{}, ctx.Err()
 		}
-		if firstErr == nil {
-			firstErr = err
+		if !tlsRefusalAlert(err) {
+			return result.TLSVersions{}, &tlsVersionProbeError{reason: classifyTLSRefusal(err), cause: err}
+		}
+		if refusalErr == nil {
+			refusalErr = err
 		}
 	}
 	if len(accepted) == 0 {
-		return result.TLSVersions{Accepted: accepted, Refusal: classifyTLSRefusal(firstErr)}, firstErr
+		return result.TLSVersions{Accepted: accepted, Refusal: classifyTLSRefusal(refusalErr)}, nil
 	}
 	return result.TLSVersions{Accepted: accepted}, nil
 }
+
+const (
+	tlsAlertHandshakeFailure     tls.AlertError = 40
+	tlsAlertIllegalParameter     tls.AlertError = 47
+	tlsAlertProtocolVersion      tls.AlertError = 70
+	tlsAlertInsufficientSecurity tls.AlertError = 71
+)
+
+// tlsRefusalAlert reports whether err is a TLS alert that means the server
+// refused the offered protocol version. Any other alert, timeout, close or I/O
+// failure does not prove the version is unsupported.
+func tlsRefusalAlert(err error) bool {
+	var alert tls.AlertError
+	if errors.As(err, &alert) {
+		switch alert {
+		case tlsAlertHandshakeFailure, tlsAlertIllegalParameter, tlsAlertProtocolVersion, tlsAlertInsufficientSecurity:
+			return true
+		}
+		return false
+	}
+	// A remote alert from crypto/tls over net.Conn is a *net.OpError whose Err
+	// is the package's unexported alert type; it is not a tls.AlertError.
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "remote error" && opErr.Err != nil {
+		switch opErr.Err.Error() {
+		case "tls: protocol version not supported", "tls: handshake failure", "tls: insufficient security level", "tls: illegal parameter":
+			return true
+		}
+	}
+	return false
+}
+
+// remoteTLSAlert reports whether err carries any TLS alert, including the
+// unexported remote alert of crypto/tls over net.Conn.
+func remoteTLSAlert(err error) bool {
+	var alert tls.AlertError
+	if errors.As(err, &alert) {
+		return true
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "remote error" && opErr.Err != nil && strings.HasPrefix(opErr.Err.Error(), "tls: ")
+}
+
+// tlsVersionProbeError carries only the classified short reason as its text;
+// the cause stays wrapped for errors.Is and errors.As classification.
+type tlsVersionProbeError struct {
+	reason string
+	cause  error
+}
+
+func (e *tlsVersionProbeError) Error() string { return e.reason }
+
+func (e *tlsVersionProbeError) Unwrap() error { return e.cause }
 
 func handshakeTLSVersion(ctx context.Context, target endpoint.Endpoint, sni string, version uint16, timeout time.Duration) error {
 	attemptCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -119,9 +182,8 @@ func classifyTLSRefusal(err error) string {
 		return "cancelled"
 	}
 	var recordHeader tls.RecordHeaderError
-	var alert tls.AlertError
 	var verification *tls.CertificateVerificationError
-	if errors.As(err, &recordHeader) || errors.As(err, &alert) || errors.As(err, &verification) {
+	if errors.As(err, &recordHeader) || remoteTLSAlert(err) || errors.As(err, &verification) {
 		return "TLS handshake failure"
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {

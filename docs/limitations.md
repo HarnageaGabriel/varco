@@ -192,22 +192,32 @@ roadmap.
 **The TLS version range is checked in `varco run`, not `varco diff`.** For an
 `https` case, `varco run` opens one handshake-only connection per protocol
 version (`TLS1.0`, `TLS1.1`, `TLS1.2`, `TLS1.3`) once per endpoint address,
-port and SNI (or host when the case carries no SNI) per run, without sending a
-request body or any application data, and records which versions each endpoint
-accepts ([`internal/probe/tls_versions.go`](../internal/probe/tls_versions.go),
+port and SNI actually sent (an empty SNI stays empty; it does not fall back to
+the host) per run, without sending a request body or any application data, and
+records which versions each endpoint accepts
+([`internal/probe/tls_versions.go`](../internal/probe/tls_versions.go),
 `TLSVersions`; [`internal/engine/tls_versions.go`](../internal/engine/tls_versions.go),
-`pendingTLSVersionChecks`). Each handshake is paced by the shared rate limiter
-and counts against `--max-requests`: an unseen endpoint check costs four
-requests in the case's budget, so a case whose budget cannot cover it is
-skipped as `budget` like any other case, and `--dry-run` lists the handshakes as
-`TLS1.0` to `TLS1.3` requests without contacting anything ([run.md](run.md),
-Request budget and filters, Dry run). The accepted sets are compared as field
-`tls.versions-accepted` under `VAR-CMP-0009`, naming the versions only the old
-or only the new endpoint accepts. When both probe requests succeed but one
-endpoint accepts none of the four versions while the other accepts at least
-one, the case follows the one-sided failure rules: a timeout or TLS handshake
-failure is `DIFFERENT` with `VAR-CMP-0008`, and any other failure or a failure
-on both sides stays `INCONCLUSIVE` with `VAR-NET-0001`
+`pendingTLSVersionChecks`). The extra TLS 1.0/1.1 handshakes offer deprecated
+protocol versions to production endpoints and can show up in IDS/WAF or server
+logs as weak-protocol probes or alerts; they carry no application data and are
+made once per endpoint and SNI per run. Each handshake is paced by the shared
+rate limiter and counts against `--max-requests`: an unseen endpoint check
+costs four requests in the case's budget, so a case whose budget cannot cover
+it is skipped as `budget` like any other case, and `--dry-run` lists the
+handshakes as `TLS1.0` to `TLS1.3` requests without contacting anything
+([run.md](run.md), Request budget and filters, Dry run). The accepted sets are
+compared as field `tls.versions-accepted` under `VAR-CMP-0009`, naming the
+versions only the old or only the new endpoint accepts. A version counts as not
+accepted only when the server answers the ClientHello with a TLS refusal alert
+(`protocol_version`, `handshake_failure`, `insufficient_security` or
+`illegal_parameter`), so an endpoint that refuses every version is a valid
+empty set that compares as a set. A server that refuses an old version by
+closing the connection instead of sending an alert makes the check
+inconclusive, as does any other handshake failure (timeout, reset, dial error,
+a non-TLS peer, another alert); those follow the one-sided or inconclusive
+probe failure rules: a timeout or typed TLS handshake error on one side is
+`DIFFERENT` with `VAR-CMP-0008`, and any other failure or a failure on both
+sides stays `INCONCLUSIVE` with `VAR-NET-0001`
 ([ADR 0013](adr/0013-one-sided-probe-failure.md)). `varco diff` does not run
 this probe; it compares only the protocol `tls.version` negotiated by its
 single handshake (`VAR-CMP-0004`).

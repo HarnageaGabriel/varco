@@ -19,7 +19,8 @@ var tlsVersionNames = []string{"TLS1.0", "TLS1.1", "TLS1.2", "TLS1.3"}
 type TLSVersionsFunc func(context.Context, probe.TLSVersionsRequest) (result.TLSVersions, error)
 
 // tlsVersionKey identifies one TLS protocol version probe: the endpoint
-// address and port plus the SNI (or host when the plan carries no SNI).
+// address and port plus the SNI actually sent. An empty SNI stays empty,
+// matching probe.Do; there is no fallback to the Host header.
 type tlsVersionKey struct {
 	Endpoint   string
 	ServerName string
@@ -32,12 +33,15 @@ type tlsVersionCheck struct {
 	key    tlsVersionKey
 }
 
+// tlsVersionSNI is the server name the HTTP and version handshakes send:
+// probe.Do passes the case SNI as-is, including an empty one, and so does the
+// version probe and its cache key.
+func tlsVersionSNI(item model.ProbeCase) string {
+	return item.SNI
+}
+
 func tlsVersionKeyFor(target endpoint.Endpoint, item model.ProbeCase) tlsVersionKey {
-	name := item.SNI
-	if name == "" {
-		name = item.Host
-	}
-	return tlsVersionKey{Endpoint: target.String(), ServerName: name}
+	return tlsVersionKey{Endpoint: target.String(), ServerName: tlsVersionSNI(item)}
 }
 
 // pendingTLSVersionChecks returns the https endpoint checks of a case that the
@@ -106,7 +110,7 @@ func (p *tlsVersionProber) versions(ctx context.Context, item model.ProbeCase, c
 	return p.cache.get(ctx, check.key, func() (result.TLSVersions, error) {
 		request := probe.TLSVersionsRequest{
 			Endpoint: check.target,
-			SNI:      item.SNI,
+			SNI:      tlsVersionSNI(item),
 			Timeout:  timeout,
 			BeforeHandshake: func(probeCtx context.Context) error {
 				return p.limiter.wait(probeCtx)
