@@ -98,8 +98,9 @@ These are decisions, not omissions.
   ([ADR 0003](adr/0003-probe-safety.md)). The probe captures the certificate;
   it does not assert trust. Certificate trust is never reported as pass or
   fail, so an expired or untrusted certificate does not fail a run. varco is
-  not a TLS validator, and it does not check the TLS version range, cipher
-  suites, mTLS or OCSP stapling ([limitations.md](limitations.md), section 8).
+  not a TLS validator, and it does not check cipher suites, mTLS, per-version
+  certificate differences or OCSP stapling ([limitations.md](limitations.md),
+  section 8). `varco run` only learns which TLS protocol versions are accepted.
 - **varco is not a scanner.** It does not enumerate routes, fuzz payloads, test
   authenticated flows, check for CVEs, or audit the controller's configuration
   beyond the 21 ConfigMap keys it names (`VAR-PLAN-0010`). It compares two

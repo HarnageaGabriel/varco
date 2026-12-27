@@ -64,6 +64,19 @@ Only the methods present in the plan are sent, and only `GET`, `HEAD` and
 to either endpoint (repeats included); cases are emitted in plan order
 regardless of completion order.
 
+For `https` cases the run also detects which TLS protocol versions each
+endpoint accepts: once per endpoint address, port and SNI (or host when the case
+has no SNI) it opens one handshake-only connection per version (`TLS1.0` to
+`TLS1.3`) without sending an HTTP request. Each handshake counts as one request
+against `--rate` and `--max-requests`; a case whose budget cannot cover the
+unseen endpoint checks is skipped as `budget` like any other case. Weak protocol
+versions are offered only to learn what the server accepts, never to send
+application data. The accepted sets are compared as `tls.versions-accepted`
+under `VAR-CMP-0009`; a handshake failure for every version on one side follows
+the one-sided failure rules of [ADR 0013](adr/0013-one-sided-probe-failure.md).
+`varco diff` does not run this probe and compares only the negotiated
+`tls.version`.
+
 ## Repeated observations
 
 Unstable fields are a fact of real clusters: a header that carries a timestamp,
@@ -108,7 +121,10 @@ difference. The policy in force is always recorded in the report as
 - `--max-requests N` caps the total number of requests a run sends (`0`, the
   default, means unlimited). When the next case would push the run past the
   budget, that case and every later case are never probed: they are
-  `INCONCLUSIVE` with the error `budget` and counted as skipped.
+  `INCONCLUSIVE` with the error `budget` and counted as skipped. For `https`
+  cases the handshake-only TLS protocol version probes count as requests too:
+  each unseen `(endpoint, SNI/host)` pair costs four handshakes (`TLS1.0` to
+  `TLS1.3`) in the case's budget.
 - `--family NAME` (repeatable) runs only cases of the named families.
 - `--exclude-path GLOB` (repeatable) drops cases whose request path matches the
   glob, using `path.Match` semantics (`*` does not cross `/`, so use `/api` and
@@ -121,9 +137,12 @@ under `excluded`.
 
 `--dry-run` makes no network connection. It prints one line per request the run
 *would* send - `side scheme endpoint method host sni path`, with `-` for an
-absent SNI - followed by a `TOTAL <n>` line, and exits 0. It honors `--repeat`,
-`--family`, `--exclude-path` and `--max-requests`, so a plan can be reviewed
-before anything is contacted.
+absent SNI - followed by a `TOTAL <n>` line, and exits 0. For `https` cases the
+handshake-only TLS protocol version probes are listed as methods `TLS1.0` to
+`TLS1.3` with path `-`, one per version for each unseen `(endpoint, SNI/host)`
+check, and count in `TOTAL` and the budget. It honors `--repeat`, `--family`,
+`--exclude-path` and `--max-requests`, so a plan can be reviewed before
+anything is contacted.
 
 ## Exceptions file
 
@@ -203,11 +222,13 @@ shorthands map onto it:
 
 The full comparator field set is `status`, `header.location`,
 `header.set-cookie`, `header.<response-header>` for the compared headers, the
-trailer headers as `Trailer:<Name>`, `tls.version`, `certificate.<field>`
-(`subject`, `issuer`, `not_after`, `fingerprint`, `dns_sans`, `chain`), `body`, and the
+trailer headers as `Trailer:<Name>`, `tls.version`, `tls.versions-accepted`,
+`certificate.<field>` (`subject`, `issuer`, `not_after`, `fingerprint`,
+`dns_sans`, `chain`), `body`, and the
 one-sided probe fields `probe.timeout` and `probe.handshake` (see
-[ADR 0013](adr/0013-one-sided-probe-failure.md)). The probe fields have no
-shorthand: match them exactly, for example `field: probe.timeout`.
+[ADR 0013](adr/0013-one-sided-probe-failure.md)). The probe fields and
+`tls.versions-accepted` have no shorthand: match them exactly, for example
+`field: tls.versions-accepted` or `field: probe.timeout`.
 `certificate.chain` covers the peer certificate chain in handshake order
 (subject, issuer and SHA-256 fingerprint per certificate), so a changed
 intermediate certificate is a difference even when the leaf fields are equal.

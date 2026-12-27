@@ -113,6 +113,9 @@ func Results(path string, oldResult, newResult result.Result, ignoreHeaders []st
 		}
 	}
 	add(diag.CodeCompareTLSVersion, "tls.version", oldResult.TLSVersion, newResult.TLSVersion)
+	add(diag.CodeCompareTLSVersions, "tls.versions-accepted",
+		tlsVersionsOnly(oldResult.TLSVersionsAccepted, newResult.TLSVersionsAccepted),
+		tlsVersionsOnly(newResult.TLSVersionsAccepted, oldResult.TLSVersionsAccepted))
 	compareCertificate(add, oldResult.Certificate, newResult.Certificate)
 	if compareBody(bodyPolicy, oldResult, newResult) {
 		oldBody := fmt.Sprintf("sha256=%s size=%d truncated=%t", oldResult.BodySHA256, oldResult.BodySize, oldResult.Truncated)
@@ -242,6 +245,29 @@ func renderHeader(values []string, present bool) string {
 		}
 	}
 	return strings.Join(quoted, ", ")
+}
+
+// tlsVersionsOnly renders the versions in left that right does not accept,
+// sorted as a set, or (none) when left adds nothing.
+func tlsVersionsOnly(left, right []string) string {
+	other := make(map[string]bool, len(right))
+	for _, version := range right {
+		other[version] = true
+	}
+	seen := make(map[string]bool, len(left))
+	only := make([]string, 0, len(left))
+	for _, version := range left {
+		if other[version] || seen[version] {
+			continue
+		}
+		seen[version] = true
+		only = append(only, version)
+	}
+	sort.Strings(only)
+	if len(only) == 0 {
+		return "(none)"
+	}
+	return strings.Join(only, ", ")
 }
 
 func compareCertificate(add func(diag.Code, string, string, string), oldCert, newCert *result.Certificate) {

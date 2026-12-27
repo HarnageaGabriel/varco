@@ -29,15 +29,24 @@ type Certificate struct {
 	Chain       []ChainCertificate `json:"chain"`
 }
 
+// TLSVersions is what one handshake-only probe observed: the ordered TLS
+// protocol versions the endpoint accepted, or a short classified refusal reason
+// when it accepted none. Raw handshake error text never goes here.
+type TLSVersions struct {
+	Accepted []string `json:"tls_versions_accepted"`
+	Refusal  string   `json:"tls_versions_refusal,omitempty"`
+}
+
 // Result is the captured response from one probe.
 type Result struct {
-	StatusCode  int          `json:"status_code"`
-	Headers     []Header     `json:"headers"`
-	TLSVersion  string       `json:"tls_version,omitempty"`
-	CipherSuite string       `json:"cipher_suite,omitempty"`
-	ALPN        string       `json:"alpn,omitempty"`
-	Certificate *Certificate `json:"certificate,omitempty"`
-	BodySHA256  string       `json:"body_sha256"`
-	BodySize    int64        `json:"body_size"`
-	Truncated   bool         `json:"truncated"`
+	StatusCode          int          `json:"status_code"`
+	Headers             []Header     `json:"headers"`
+	TLSVersion          string       `json:"tls_version,omitempty"`
+	TLSVersionsAccepted []string     `json:"tls_versions_accepted,omitempty"`
+	CipherSuite         string       `json:"cipher_suite,omitempty"`
+	ALPN                string       `json:"alpn,omitempty"`
+	Certificate         *Certificate `json:"certificate,omitempty"`
+	BodySHA256          string       `json:"body_sha256"`
+	BodySize            int64        `json:"body_size"`
+	Truncated           bool         `json:"truncated"`
 }
