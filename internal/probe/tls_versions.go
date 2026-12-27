@@ -58,6 +58,7 @@ func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVer
 		request.Timeout = defaultTimeout
 	}
 	accepted := make([]string, 0, len(tlsProtocolVersions))
+	var lowestAccepted uint16
 	var refusalErr error
 	for _, candidate := range tlsProtocolVersions {
 		if request.BeforeHandshake != nil {
@@ -67,6 +68,9 @@ func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVer
 		}
 		err := handshakeTLSVersion(ctx, request.Endpoint, request.SNI, candidate.version, request.Timeout)
 		if err == nil {
+			if lowestAccepted == 0 {
+				lowestAccepted = candidate.version
+			}
 			accepted = append(accepted, candidate.name)
 			continue
 		}
@@ -80,20 +84,22 @@ func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVer
 			refusalErr = err
 		}
 	}
+	// No version accepted: no handshake can complete, so no protocol is
+	// negotiated and the extra handshake is skipped.
+	if lowestAccepted == 0 {
+		return result.TLSVersions{Accepted: accepted, Refusal: classifyTLSRefusal(refusalErr), ALPNNegotiated: "none"}, nil
+	}
 	if request.BeforeHandshake != nil {
 		if err := request.BeforeHandshake(ctx); err != nil {
 			return result.TLSVersions{}, err
 		}
 	}
-	alpn, err := handshakeALPN(ctx, request.Endpoint, request.SNI, request.Timeout)
+	alpn, err := handshakeALPN(ctx, request.Endpoint, request.SNI, lowestAccepted, request.Timeout)
 	if err != nil {
 		if ctx.Err() != nil {
 			return result.TLSVersions{}, ctx.Err()
 		}
 		return result.TLSVersions{}, &tlsVersionProbeError{reason: classifyTLSRefusal(err), cause: err}
-	}
-	if len(accepted) == 0 {
-		return result.TLSVersions{Accepted: accepted, Refusal: classifyTLSRefusal(refusalErr), ALPNNegotiated: alpn}, nil
 	}
 	return result.TLSVersions{Accepted: accepted, ALPNNegotiated: alpn}, nil
 }
@@ -163,12 +169,14 @@ func handshakeTLSVersion(ctx context.Context, target endpoint.Endpoint, sni stri
 	return err
 }
 
-// handshakeALPN offers h2 and http/1.1 on a TLS 1.2+ handshake and reports the
-// negotiated protocol, or "none" when the server negotiates none. Any
-// handshake failure is an error; only a completed handshake is a result.
-func handshakeALPN(ctx context.Context, target endpoint.Endpoint, sni string, timeout time.Duration) (string, error) {
+// handshakeALPN offers h2 and http/1.1 on a handshake that allows every
+// version from minVersion (the lowest version the endpoint accepted, so a
+// legacy-only server still completes it) and reports the negotiated protocol,
+// or "none" when the server negotiates none. Any handshake failure is an
+// error; only a completed handshake is a result.
+func handshakeALPN(ctx context.Context, target endpoint.Endpoint, sni string, minVersion uint16, timeout time.Duration) (string, error) {
 	state, err := dialTLSHandshake(ctx, target, timeout, func() *tls.Config {
-		config := probeTLSConfig(sni, tls.VersionTLS12, 0)
+		config := probeTLSConfig(sni, minVersion, 0)
 		config.NextProtos = []string{"h2", "http/1.1"}
 		return config
 	})

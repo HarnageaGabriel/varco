@@ -436,3 +436,23 @@ func TestTLSVersionsInvalidSNI(t *testing.T) {
 		t.Fatalf("err = %v, want VAR-CFG-0001", err)
 	}
 }
+
+// A server that stops at TLS 1.1 still completes the ALPN handshake: it starts
+// at the lowest accepted version, so the accepted set is not lost.
+func TestTLSVersionsALPNOnLegacyOnlyServer(t *testing.T) {
+	server := tlsVersionServer(t, tls.VersionTLS10, tls.VersionTLS11, http.NotFoundHandler())
+	got, err := TLSVersions(context.Background(), TLSVersionsRequest{
+		Endpoint: endpointOf(t, server.Listener.Addr().String()),
+		SNI:      "api.example.com",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("TLSVersions: %v", err)
+	}
+	if strings.Join(got.Accepted, ",") != "TLS1.0,TLS1.1" {
+		t.Fatalf("accepted = %v, want TLS1.0 and TLS1.1", got.Accepted)
+	}
+	if got.ALPNNegotiated != "http/1.1" {
+		t.Fatalf("ALPN = %q, want http/1.1", got.ALPNNegotiated)
+	}
+}
