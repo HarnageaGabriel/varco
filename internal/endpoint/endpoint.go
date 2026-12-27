@@ -21,6 +21,9 @@ func Parse(value string, defaultPort uint16) (Endpoint, error) {
 		return Endpoint{}, fmt.Errorf("endpoint is empty")
 	}
 	if addr, err := netip.ParseAddr(value); err == nil {
+		if err := checkZone(addr); err != nil {
+			return Endpoint{}, err
+		}
 		return Endpoint{Addr: addr.Unmap(), Port: defaultPort}, nil
 	}
 	host, portText, err := net.SplitHostPort(value)
@@ -34,6 +37,9 @@ func Parse(value string, defaultPort uint16) (Endpoint, error) {
 	if err != nil {
 		return Endpoint{}, fmt.Errorf("endpoint host must be an IP address: %w", err)
 	}
+	if err := checkZone(addr); err != nil {
+		return Endpoint{}, err
+	}
 	port, err := strconv.ParseUint(portText, 10, 16)
 	if err != nil || port == 0 {
 		return Endpoint{}, fmt.Errorf("invalid endpoint port %q", portText)
@@ -44,4 +50,21 @@ func Parse(value string, defaultPort uint16) (Endpoint, error) {
 // String returns the endpoint in dialable host:port form.
 func (e Endpoint) String() string {
 	return net.JoinHostPort(e.Addr.String(), strconv.FormatUint(uint64(e.Port), 10))
+}
+
+// checkZone accepts an IPv6 zone only when it is made of interface-name
+// characters, so that String always writes a form Parse reads back.
+func checkZone(addr netip.Addr) error {
+	zone := addr.Zone()
+	if zone == "" {
+		return nil
+	}
+	for _, char := range zone {
+		switch {
+		case char >= 'a' && char <= 'z', char >= 'A' && char <= 'Z', char >= '0' && char <= '9', char == '.', char == '_', char == '-':
+		default:
+			return fmt.Errorf("IPv6 zone %q has a character that is not allowed", zone)
+		}
+	}
+	return nil
 }

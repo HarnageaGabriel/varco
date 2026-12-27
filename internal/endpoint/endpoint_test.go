@@ -21,6 +21,10 @@ func TestParse(t *testing.T) {
 		{name: "IPv6 bare looks like port", input: "2001:db8::1:8443", port: 443, want: "[2001:db8::1:8443]:443"},
 		{name: "IPv6 unbracketed with port", input: "2001:db8::1:8443:99999", port: 443, wantErr: true},
 		{name: "IPv6 unbracketed host port", input: "2001:db8:0:0:0:0:0:1:8443", port: 443, wantErr: true},
+		{name: "IPv6 zone", input: "fe80::1%eth0", port: 443, want: "[fe80::1%eth0]:443"},
+		{name: "IPv6 zone port", input: "[fe80::1%eth0]:8443", port: 443, want: "[fe80::1%eth0]:8443"},
+		{name: "IPv6 zone with bracket", input: "::%[", port: 443, wantErr: true},
+		{name: "IPv6 zone with colon", input: "[::%a:b]:443", port: 443, wantErr: true},
 		{name: "empty", port: 443, wantErr: true},
 	}
 	for _, test := range tests {
