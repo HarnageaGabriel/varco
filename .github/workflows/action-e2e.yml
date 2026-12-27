@@ -123,11 +123,16 @@ jobs:
           manifests: .github/action-e2e/manifests-empty
           exceptions: .github/action-e2e/exceptions.yaml
 
-      - name: Check the action failed
+      - name: Check the action failed on the zero-case plan
         env:
           OUTCOME: ${{ steps.compare.outcome }}
         run: |
           if [ "$OUTCOME" != "failure" ]; then
             echo "::error::expected the action to fail on a zero-case plan, got $OUTCOME"
+            exit 1
+          fi
+          # plan.json exists only when the download, the verification and varco plan all worked.
+          if ! jq -e '.cases | length == 0' plan.json >/dev/null; then
+            echo '::error::the action failed, but not because the plan has zero cases'
             exit 1
           fi
