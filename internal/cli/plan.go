@@ -28,6 +28,11 @@ import (
 // stdinInput is the -f value that reads a manifest stream from standard input.
 const stdinInput = "-"
 
+var (
+	planFormats      = []string{"table", "json"}
+	acceptedProfiles = []string{plan.ProfileNginx, plan.ProfileGeneric}
+)
+
 func runPlan(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("plan", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -61,7 +66,7 @@ func runPlan(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !*fromCluster && len(inputs) == 0 {
 		return configFailure(stderr, "plan requires at least one -f <file|directory|-> or --from-cluster")
 	}
-	if *format != "table" && *format != "json" {
+	if !slices.Contains(planFormats, *format) {
 		return configFailure(stderr, "--format must be table or json")
 	}
 	if *kubeTimeout <= 0 {
@@ -175,7 +180,7 @@ func warningLess(a, b plan.Warning) bool {
 // expandInputs turns -f values into a sorted, de-duplicated list of manifest
 
 func validProfile(value string) bool {
-	return value == plan.ProfileNginx || value == plan.ProfileGeneric
+	return slices.Contains(acceptedProfiles, value)
 }
 
 // writePlanJSON adds the additive top-level profile while preserving schema

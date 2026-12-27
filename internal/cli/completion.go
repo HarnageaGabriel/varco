@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/HarnageaGabriel/varco/internal/compare"
 )
 
 var completionShells = []string{"bash", "zsh", "fish", "powershell"}
@@ -16,28 +18,36 @@ type completionDetail struct {
 	path   bool
 }
 
+func bodyPolicyValues() []string {
+	values := make([]string, len(compare.BodyPolicies))
+	for index, policy := range compare.BodyPolicies {
+		values[index] = string(policy)
+	}
+	return values
+}
+
 // completionDetails adds value choices and file completion to flags the flag
 // sets already define; the flag names themselves come from the real FlagSets.
 var completionDetails = map[string]map[string]completionDetail{
 	"diff": {
-		"format": {values: []string{"table", "json"}},
-		"scheme": {values: []string{"http", "https"}},
+		"format": {values: diffFormats},
+		"scheme": {values: diffSchemes},
 	},
 	"plan": {
 		"f":          {path: true},
-		"format":     {values: []string{"table", "json"}},
+		"format":     {values: planFormats},
 		"kubeconfig": {path: true},
-		"profile":    {values: []string{"nginx", "generic"}},
+		"profile":    {values: acceptedProfiles},
 	},
 	"run": {
-		"body":               {values: []string{"2xx", "hash", "none"}},
+		"body":               {values: bodyPolicyValues()},
 		"exceptions":         {path: true},
 		"f":                  {path: true},
-		"format":             {values: []string{"table", "json", "markdown"}},
+		"format":             {values: runFormats},
 		"kubeconfig":         {path: true},
 		"output":             {path: true},
 		"plan":               {path: true},
-		"profile":            {values: []string{"nginx", "generic"}},
+		"profile":            {values: acceptedProfiles},
 		"suggest-exceptions": {path: true},
 	},
 }
@@ -204,7 +214,7 @@ func bashCompletion(commands []completionCommand) string {
 	var b strings.Builder
 	b.WriteString("# bash completion for varco\n\n")
 	b.WriteString("_varco_completion() {\n")
-	b.WriteString("  local cur prev cmd\n")
+	b.WriteString("  local cur prev cmd line\n")
 	b.WriteString("  COMPREPLY=()\n")
 	b.WriteString("  cur=\"${COMP_WORDS[COMP_CWORD]}\"\n")
 	b.WriteString("  prev=\"${COMP_WORDS[COMP_CWORD-1]}\"\n")
@@ -229,7 +239,9 @@ func bashCompletion(commands []completionCommand) string {
 			for _, flag := range special {
 				fmt.Fprintf(&b, "        %s)\n", strings.Join(flagForms(flag.Name), "|"))
 				if flag.Path {
-					b.WriteString("          COMPREPLY=( $(compgen -f -- \"${cur}\") )\n")
+					b.WriteString("          while IFS= read -r line; do\n")
+					b.WriteString("            COMPREPLY+=(\"$line\")\n")
+					b.WriteString("          done < <(compgen -f -- \"${cur}\")\n")
 				} else {
 					fmt.Fprintf(&b, "          COMPREPLY=( $(compgen -W %q -- \"${cur}\") )\n", strings.Join(flag.Values, " "))
 				}
@@ -245,7 +257,7 @@ func bashCompletion(commands []completionCommand) string {
 	}
 	b.WriteString("  esac\n")
 	b.WriteString("}\n")
-	b.WriteString("complete -F _varco_completion varco\n")
+	b.WriteString("complete -o filenames -F _varco_completion varco\n")
 	return b.String()
 }
 
@@ -369,7 +381,7 @@ func powershellCompletion(commands []completionCommand) string {
 			}
 			fmt.Fprintf(&b, "                %s ($prev -in @(%s)) {\n", keyword, psWords(flagForms(flag.Name)))
 			if flag.Path {
-				b.WriteString("                    $candidates = @(Get-ChildItem -Path \"$wordToComplete*\" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })\n")
+				b.WriteString("                    return [System.Management.Automation.CompletionCompleters]::CompleteFilename($wordToComplete)\n")
 			} else {
 				fmt.Fprintf(&b, "                    $candidates = @(%s)\n", psWords(flag.Values))
 			}

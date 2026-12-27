@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,11 @@ Commands:
   run        execute a probe plan against two endpoints
   completion print a shell completion script
 `
+
+var (
+	diffSchemes = []string{"http", "https"}
+	diffFormats = []string{"table", "json"}
+)
 
 // Run executes args and returns a documented process exit code. stdin is only
 // read by commands that accept a stream, such as `plan -f -`.
@@ -100,10 +106,10 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	if *oldValue == "" || *newValue == "" || *host == "" {
 		return configFailure(stderr, "--old, --new, and --host are required")
 	}
-	if *scheme != "http" && *scheme != "https" {
+	if !slices.Contains(diffSchemes, *scheme) {
 		return configFailure(stderr, "--scheme must be http or https")
 	}
-	if *format != "table" && *format != "json" {
+	if !slices.Contains(diffFormats, *format) {
 		return configFailure(stderr, "--format must be table or json")
 	}
 	if *timeout <= 0 {

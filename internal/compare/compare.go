@@ -29,14 +29,15 @@ const (
 	BodyPolicyNone BodyPolicy = "none"
 )
 
+// BodyPolicies lists every body policy accepted by --body.
+var BodyPolicies = []BodyPolicy{BodyPolicy2xx, BodyPolicyHash, BodyPolicyNone}
+
 // ParseBodyPolicy validates a --body value.
 func ParseBodyPolicy(value string) (BodyPolicy, error) {
-	switch BodyPolicy(value) {
-	case BodyPolicy2xx, BodyPolicyHash, BodyPolicyNone:
+	if slices.Contains(BodyPolicies, BodyPolicy(value)) {
 		return BodyPolicy(value), nil
-	default:
-		return "", fmt.Errorf("body policy %q must be 2xx, hash, or none", value)
 	}
+	return "", fmt.Errorf("body policy %q must be 2xx, hash, or none", value)
 }
 
 // compareBody reports whether the body hash is compared under policy. An empty

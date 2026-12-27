@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,9 +37,21 @@ func TestCompletionScriptsCoverEveryCommandAndFlag(t *testing.T) {
 			}
 		}
 		for command, names := range flagNames {
+			section, ok := completionSection(shell, script, command)
+			if !ok {
+				t.Errorf("%s script has no section for command %q", shell, command)
+				continue
+			}
 			for _, name := range names {
-				if !strings.Contains(script, "--"+name) {
-					t.Errorf("%s script does not complete flag --%s of %s", shell, name, command)
+				marker := "--" + name
+				switch shell {
+				case "fish":
+					marker = "-l " + name
+				case "powershell":
+					marker = "'--" + name + "'"
+				}
+				if !strings.Contains(section, marker) {
+					t.Errorf("%s script does not complete flag --%s of %s in its section", shell, name, command)
 				}
 			}
 		}
@@ -48,6 +61,82 @@ func TestCompletionScriptsCoverEveryCommandAndFlag(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestCompletionValueTablesMatchValidators(t *testing.T) {
+	expected := map[string]map[string][]string{
+		"diff": {
+			"format": diffFormats,
+			"scheme": diffSchemes,
+		},
+		"plan": {
+			"format":  planFormats,
+			"profile": acceptedProfiles,
+		},
+		"run": {
+			"body":    bodyPolicyValues(),
+			"format":  runFormats,
+			"profile": acceptedProfiles,
+		},
+	}
+	for command, flags := range expected {
+		for flag, want := range flags {
+			detail, ok := completionDetails[command][flag]
+			if !ok {
+				t.Errorf("completionDetails has no %s --%s", command, flag)
+				continue
+			}
+			if !slices.Equal(detail.values, want) {
+				t.Errorf("%s --%s values = %v, want %v", command, flag, detail.values, want)
+			}
+		}
+	}
+	for command, flags := range completionDetails {
+		for flag, detail := range flags {
+			if len(detail.values) == 0 {
+				continue
+			}
+			if _, ok := expected[command][flag]; !ok {
+				t.Errorf("completionDetails values for %s --%s are not checked", command, flag)
+			}
+		}
+	}
+}
+
+func completionSection(shell, script, command string) (string, bool) {
+	if shell == "fish" {
+		var section strings.Builder
+		needle := "__fish_seen_subcommand_from " + command + "'"
+		for _, line := range strings.Split(script, "\n") {
+			if strings.Contains(line, needle) {
+				section.WriteString(line + "\n")
+			}
+		}
+		if section.Len() == 0 {
+			return "", false
+		}
+		return section.String(), true
+	}
+	var start, end string
+	switch shell {
+	case "bash", "zsh":
+		start = "\n    " + command + ")\n"
+		end = "\n      ;;\n"
+	case "powershell":
+		start = "            '" + command + "' {\n"
+		end = "\n            }\n"
+	default:
+		return "", false
+	}
+	index := strings.Index(script, start)
+	if index < 0 {
+		return "", false
+	}
+	rest := script[index+len(start):]
+	if endIndex := strings.Index(rest, end); endIndex >= 0 {
+		return rest[:endIndex], true
+	}
+	return rest, true
 }
 
 func TestCompletionRejectsMissingOrUnknownShell(t *testing.T) {
