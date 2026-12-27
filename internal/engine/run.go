@@ -161,7 +161,7 @@ func Run(ctx context.Context, config RunConfig, clk clock.Clock, probeFn ProbeFu
 			break
 		}
 		tlsChecks := pendingTLSVersionChecks(item, config, seenTLS)
-		caseCost := requestsPerCase + len(tlsChecks)*len(tlsVersionNames)
+		caseCost := requestsPerCase + len(tlsChecks)*(len(tlsVersionNames)+1)
 		if config.MaxRequests > 0 && used+caseCost > config.MaxRequests {
 			// The next case would exceed the budget: it and every later case are
 			// skipped, never probed.
@@ -337,9 +337,11 @@ func runCase(ctx context.Context, item model.ProbeCase, config RunConfig, limite
 		}
 		for i := range observations[0] {
 			observations[0][i].TLSVersionsAccepted = oldTLS.Accepted
+			observations[0][i].ALPNNegotiated = oldTLS.ALPNNegotiated
 		}
 		for i := range observations[1] {
 			observations[1][i].TLSVersionsAccepted = newTLS.Accepted
+			observations[1][i].ALPNNegotiated = newTLS.ALPNNegotiated
 		}
 	}
 	unstable := model.Unstable{
@@ -621,7 +623,7 @@ func (r DryRequest) Line() string {
 // would send them, honoring --max-requests. It never touches the network: it
 // resolves each case's endpoint from the config, repeats it Repeat times per
 // side, and lists the handshake-only TLS protocol version probes of https cases
-// as method TLS1.0..TLS1.3 with path -.
+// as method TLS1.0..TLS1.3 and the ALPN handshake as method ALPN, with path -.
 func DryRun(config RunConfig) []DryRequest {
 	repeat := config.Repeat
 	if repeat < MinRepeat {
@@ -633,7 +635,7 @@ func DryRun(config RunConfig) []DryRequest {
 	seenTLS := make(map[tlsVersionKey]bool)
 	for _, item := range sortedCases(config.Cases) {
 		tlsChecks := pendingTLSVersionChecks(item, config, seenTLS)
-		caseCost := requestsPerCase + len(tlsChecks)*len(tlsVersionNames)
+		caseCost := requestsPerCase + len(tlsChecks)*(len(tlsVersionNames)+1)
 		if config.MaxRequests > 0 && used+caseCost > config.MaxRequests {
 			break
 		}
@@ -673,6 +675,15 @@ func DryRun(config RunConfig) []DryRequest {
 					Path:     "-",
 				})
 			}
+			requests = append(requests, DryRequest{
+				Side:     check.side,
+				Scheme:   item.Scheme,
+				Endpoint: check.target.String(),
+				Method:   alpnHandshakeName,
+				Host:     item.Host,
+				SNI:      item.SNI,
+				Path:     "-",
+			})
 		}
 	}
 	return requests

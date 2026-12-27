@@ -6,8 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,7 +42,7 @@ func TestRunTLSVersionsKeyUsesWireSNI(t *testing.T) {
 			mu.Lock()
 			calls[request.Endpoint.String()+"|"+request.SNI]++
 			mu.Unlock()
-			for range 4 {
+			for range 5 {
 				if request.BeforeHandshake != nil {
 					if err := request.BeforeHandshake(ctx); err != nil {
 						return result.TLSVersions{}, err
@@ -104,7 +106,7 @@ func TestRunTLSVersionsProbedOncePerEndpoint(t *testing.T) {
 			mu.Lock()
 			calls[request.Endpoint.Addr.String()]++
 			mu.Unlock()
-			for range 4 {
+			for range 5 {
 				if request.BeforeHandshake != nil {
 					if err := request.BeforeHandshake(ctx); err != nil {
 						return result.TLSVersions{}, err
@@ -134,7 +136,7 @@ func TestRunTLSVersionsBudget(t *testing.T) {
 	tlsCalls := 0
 	tlsFn := func(ctx context.Context, request probe.TLSVersionsRequest) (result.TLSVersions, error) {
 		tlsCalls++
-		for range 4 {
+		for range 5 {
 			if request.BeforeHandshake != nil {
 				if err := request.BeforeHandshake(ctx); err != nil {
 					return result.TLSVersions{}, err
@@ -153,7 +155,7 @@ func TestRunTLSVersionsBudget(t *testing.T) {
 		New:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
 		Rate:        10000,
 		Concurrency: 1,
-		MaxRequests: 9,
+		MaxRequests: 11,
 		Now:         runNow,
 		TLSVersions: tlsFn,
 	}
@@ -165,10 +167,10 @@ func TestRunTLSVersionsBudget(t *testing.T) {
 		t.Fatalf("report = %+v", report.Cases[0])
 	}
 	if httpCalls != 0 || tlsCalls != 0 {
-		t.Fatalf("probes ran with max-requests 9: http=%d tls=%d", httpCalls, tlsCalls)
+		t.Fatalf("probes ran with max-requests 11: http=%d tls=%d", httpCalls, tlsCalls)
 	}
 
-	config.MaxRequests = 10
+	config.MaxRequests = 12
 	httpCalls, tlsCalls = 0, 0
 	report, err = Run(context.Background(), config, fakeClock{ticksOf(64)}, probeFn)
 	if err != nil {
@@ -363,18 +365,24 @@ func TestDryRunTLSVersionHandshakes(t *testing.T) {
 		New:   Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
 	}
 	requests := DryRun(config)
-	if len(requests) != 10 {
-		t.Fatalf("requests = %d, want 10 (2 HTTP + 8 TLS handshakes)", len(requests))
+	if len(requests) != 12 {
+		t.Fatalf("requests = %d, want 12 (2 HTTP + 10 TLS handshakes)", len(requests))
 	}
 	if got := requests[2].Line(); got != "old https 10.0.0.1:443 TLS1.0 api.example.com api.example.com -" {
 		t.Fatalf("first handshake = %q", got)
 	}
-	if got := requests[6].Line(); got != "new https 10.0.0.2:443 TLS1.0 api.example.com api.example.com -" {
+	if got := requests[6].Line(); got != "old https 10.0.0.1:443 ALPN api.example.com api.example.com -" {
+		t.Fatalf("old ALPN handshake = %q", got)
+	}
+	if got := requests[7].Line(); got != "new https 10.0.0.2:443 TLS1.0 api.example.com api.example.com -" {
 		t.Fatalf("new handshake = %q", got)
 	}
-	config.MaxRequests = 9
+	if got := requests[11].Line(); got != "new https 10.0.0.2:443 ALPN api.example.com api.example.com -" {
+		t.Fatalf("new ALPN handshake = %q", got)
+	}
+	config.MaxRequests = 11
 	if requests = DryRun(config); len(requests) != 0 {
-		t.Fatalf("requests with max-requests 9 = %d, want 0", len(requests))
+		t.Fatalf("requests with max-requests 11 = %d, want 0", len(requests))
 	}
 }
 
@@ -390,8 +398,8 @@ func TestDryRunTLSVersionEmptySNIKey(t *testing.T) {
 		New: Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
 	}
 	requests := DryRun(config)
-	if len(requests) != 20 {
-		t.Fatalf("requests = %d, want 20 (4 HTTP + 16 TLS handshakes)", len(requests))
+	if len(requests) != 24 {
+		t.Fatalf("requests = %d, want 24 (4 HTTP + 20 TLS handshakes)", len(requests))
 	}
 	lines := make(map[string]bool)
 	for _, request := range requests {
@@ -402,10 +410,221 @@ func TestDryRunTLSVersionEmptySNIKey(t *testing.T) {
 		"old https 10.0.0.1:443 TLS1.0 b.example.com a.example.com -",
 		"new https 10.0.0.2:443 TLS1.3 a.example.com - -",
 		"new https 10.0.0.2:443 TLS1.3 b.example.com a.example.com -",
+		"old https 10.0.0.1:443 ALPN a.example.com - -",
+		"new https 10.0.0.2:443 ALPN b.example.com a.example.com -",
 	} {
 		if !lines[want] {
 			t.Fatalf("dry run is missing %q", want)
 		}
+	}
+}
+
+func alpnServer(t *testing.T, enableHTTP2 bool) *httptest.Server {
+	t.Helper()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	server.EnableHTTP2 = enableHTTP2
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	return server
+}
+
+// Source: issue #16; a live h2 endpoint and a live http/1.1 endpoint differ in
+// the ALPN protocol they negotiate, reported as alpn.negotiated under
+// VAR-CMP-0010.
+func TestRunALPNDifference(t *testing.T) {
+	oldServer := alpnServer(t, true)
+	newServer := alpnServer(t, false)
+	config := RunConfig{
+		Cases:       []model.ProbeCase{httpsCase("a", "api.example.com", "api.example.com", "/")},
+		Old:         Endpoints{HTTPS: mustEndpoint(t, oldServer.Listener.Addr().String(), 443)},
+		New:         Endpoints{HTTPS: mustEndpoint(t, newServer.Listener.Addr().String(), 443)},
+		Timeout:     5 * time.Second,
+		Rate:        10000,
+		Concurrency: 1,
+		Now:         runNow,
+	}
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(64)}, probe.Do)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeDifferent {
+		t.Fatalf("verdict = %s, want DIFFERENT", report.Verdict)
+	}
+	found := false
+	for _, difference := range report.Cases[0].Differences {
+		if difference.Field != "alpn.negotiated" {
+			continue
+		}
+		found = true
+		if difference.Code != diag.CodeCompareALPN || difference.Old != "h2" || difference.New != "http/1.1" {
+			t.Fatalf("difference = %+v", difference)
+		}
+	}
+	if !found {
+		t.Fatalf("no alpn.negotiated difference: %+v", report.Cases[0].Differences)
+	}
+}
+
+// Source: issue #16; two endpoints that negotiate the same ALPN protocol have
+// no alpn.negotiated difference, and a server that negotiates none compares as
+// the valid value "none".
+func TestRunALPNEqual(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		protos  []string
+		enabled bool
+	}{
+		{"both h2", nil, true},
+		{"both none", []string{}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := func() *httptest.Server {
+				server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = w.Write([]byte("ok"))
+				}))
+				server.EnableHTTP2 = test.enabled
+				server.TLS = &tls.Config{NextProtos: test.protos}
+				server.StartTLS()
+				t.Cleanup(server.Close)
+				return server
+			}
+			oldServer, newServer := server(), server()
+			config := RunConfig{
+				Cases:       []model.ProbeCase{httpsCase("a", "api.example.com", "api.example.com", "/")},
+				Old:         Endpoints{HTTPS: mustEndpoint(t, oldServer.Listener.Addr().String(), 443)},
+				New:         Endpoints{HTTPS: mustEndpoint(t, newServer.Listener.Addr().String(), 443)},
+				Timeout:     5 * time.Second,
+				Rate:        10000,
+				Concurrency: 1,
+				Now:         runNow,
+			}
+			report, err := Run(context.Background(), config, fakeClock{ticksOf(64)}, probe.Do)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.Verdict != model.OutcomeEquivalent {
+				t.Fatalf("verdict = %s, want EQUIVALENT: %+v", report.Verdict, report.Cases[0].Differences)
+			}
+		})
+	}
+}
+
+// Source: issue #16; the ALPN handshake rides on the same (endpoint, SNI) cache
+// entry as the TLS version probe, so three cases with the same key send one
+// ALPN handshake per endpoint, not one per case.
+func TestRunALPNProbedOncePerEndpoint(t *testing.T) {
+	cases := []model.ProbeCase{
+		httpsCase("a", "api.example.com", "api.example.com", "/a"),
+		httpsCase("b", "api.example.com", "api.example.com", "/b"),
+		httpsCase("c", "api.example.com", "api.example.com", "/c"),
+	}
+	var oldALPN, newALPN atomic.Int32
+	server := func(counter *atomic.Int32) *httptest.Server {
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("ok"))
+		}))
+		server.TLS = &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			if slices.Contains(hello.SupportedProtos, "h2") {
+				counter.Add(1)
+			}
+			return nil, nil
+		}}
+		server.StartTLS()
+		t.Cleanup(server.Close)
+		return server
+	}
+	oldServer, newServer := server(&oldALPN), server(&newALPN)
+	config := RunConfig{
+		Cases:       cases,
+		Old:         Endpoints{HTTPS: mustEndpoint(t, oldServer.Listener.Addr().String(), 443)},
+		New:         Endpoints{HTTPS: mustEndpoint(t, newServer.Listener.Addr().String(), 443)},
+		Timeout:     5 * time.Second,
+		Rate:        10000,
+		Concurrency: 1,
+		Now:         runNow,
+	}
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(128)}, probe.Do)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeEquivalent {
+		t.Fatalf("verdict = %s, want EQUIVALENT: %+v", report.Verdict, report.Cases[0].Differences)
+	}
+	if oldALPN.Load() != 1 || newALPN.Load() != 1 {
+		t.Fatalf("ALPN handshakes = old %d, new %d, want one per endpoint", oldALPN.Load(), newALPN.Load())
+	}
+}
+
+// Source: docs/adr/0013-one-sided-probe-failure.md; a one-sided failure in the
+// combined TLS/ALPN check takes the one-sided failure path (VAR-CMP-0008), not
+// an alpn.negotiated difference.
+func TestRunALPNOneSidedFailure(t *testing.T) {
+	config := RunConfig{
+		Cases:       []model.ProbeCase{httpsCase("a", "api.example.com", "api.example.com", "/")},
+		Old:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.1", 443)},
+		New:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
+		Rate:        10000,
+		Concurrency: 1,
+		Now:         runNow,
+		TLSVersions: func(_ context.Context, request probe.TLSVersionsRequest) (result.TLSVersions, error) {
+			if request.Endpoint.Addr.String() == "10.0.0.2" {
+				return result.TLSVersions{}, context.DeadlineExceeded
+			}
+			return result.TLSVersions{Accepted: []string{"TLS1.2"}, ALPNNegotiated: "h2"}, nil
+		},
+	}
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(64)}, okProbe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeDifferent {
+		t.Fatalf("verdict = %s, want DIFFERENT", report.Verdict)
+	}
+	difference := report.Cases[0].Differences[0]
+	if difference.Code != diag.CodeCompareProbe || difference.Field != "probe.timeout" {
+		t.Fatalf("difference = %+v", difference)
+	}
+	for _, difference := range report.Cases[0].Differences {
+		if difference.Field == "alpn.negotiated" {
+			t.Fatalf("unexpected ALPN difference: %+v", difference)
+		}
+	}
+}
+
+// Source: docs/run.md match.field; an exception matches alpn.negotiated
+// exactly.
+func TestRunALPNDifferenceAcceptedByException(t *testing.T) {
+	file, err := policy.Load([]byte("version: 1\nexceptions:\n  - id: drop-h2\n    reason: \"the new listener negotiates http/1.1\"\n    match:\n      field: alpn.negotiated\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := RunConfig{
+		Cases:       []model.ProbeCase{httpsCase("a", "api.example.com", "api.example.com", "/")},
+		Old:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.1", 443)},
+		New:         Endpoints{HTTPS: mustEndpoint(t, "10.0.0.2", 443)},
+		Rate:        10000,
+		Concurrency: 1,
+		Now:         runNow,
+		Exceptions:  file,
+		TLSVersions: func(_ context.Context, request probe.TLSVersionsRequest) (result.TLSVersions, error) {
+			if request.Endpoint.Addr.String() == "10.0.0.1" {
+				return result.TLSVersions{Accepted: []string{"TLS1.2"}, ALPNNegotiated: "h2"}, nil
+			}
+			return result.TLSVersions{Accepted: []string{"TLS1.2"}, ALPNNegotiated: "http/1.1"}, nil
+		},
+	}
+	report, err := Run(context.Background(), config, fakeClock{ticksOf(64)}, okProbe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != model.OutcomeEquivalent {
+		t.Fatalf("verdict = %s, want EQUIVALENT", report.Verdict)
+	}
+	difference := report.Cases[0].Differences[0]
+	if !difference.Accepted || difference.ExceptionID != "drop-h2" || difference.Field != "alpn.negotiated" || difference.Code != diag.CodeCompareALPN {
+		t.Fatalf("difference = %+v", difference)
 	}
 }
 

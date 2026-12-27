@@ -208,8 +208,8 @@ func TestTLSVersionsPlainHTTPPort(t *testing.T) {
 	if err == nil {
 		t.Fatal("TLSVersions against a plain HTTP port succeeded")
 	}
-	if len(got.Accepted) != 0 || got.Refusal != "" {
-		t.Fatalf("result = %+v, want no set and no refusal", got)
+	if len(got.Accepted) != 0 || got.Refusal != "" || got.ALPNNegotiated != "" {
+		t.Fatalf("result = %+v, want no set, no refusal and no ALPN", got)
 	}
 	if strings.ContainsAny(err.Error(), "\r\n") || len(err.Error()) > 64 {
 		t.Fatalf("err = %q, want a short classified reason", err)
@@ -310,9 +310,20 @@ func TestTLSVersionsRefusalAlertsCleanSet(t *testing.T) {
 // versions with refusal alerts is a valid empty set plus a short refusal
 // reason, not an error.
 func TestTLSVersionsAllVersionsRefusedByAlert(t *testing.T) {
+	certificate := testTLSCertificate(t)
 	alert := []byte{0x15, 0x03, 0x03, 0x00, 0x02, 0x02, byte(tlsAlertProtocolVersion)}
 	var attempts atomic.Int32
-	address := rawTLSVersionServer(t, func(conn net.Conn, _ []byte, _ []uint16) {
+	address := rawTLSVersionServer(t, func(conn net.Conn, record []byte, versions []uint16) {
+		if len(versions) > 1 {
+			tlsConn := tls.Server(&prefixConn{Conn: conn, prefix: record}, &tls.Config{
+				Certificates: []tls.Certificate{certificate},
+				MinVersion:   tls.VersionTLS12,
+				MaxVersion:   tls.VersionTLS13,
+			})
+			_ = tlsConn.HandshakeContext(context.Background())
+			_ = tlsConn.Close()
+			return
+		}
 		attempts.Add(1)
 		_, _ = conn.Write(alert)
 	})
@@ -326,6 +337,9 @@ func TestTLSVersionsAllVersionsRefusedByAlert(t *testing.T) {
 	}
 	if got.Accepted == nil || len(got.Accepted) != 0 || got.Refusal == "" {
 		t.Fatalf("result = %+v, want an empty accepted set and a refusal reason", got)
+	}
+	if got.ALPNNegotiated != "none" {
+		t.Fatalf("ALPN = %q, want none", got.ALPNNegotiated)
 	}
 	if attempts.Load() != 4 {
 		t.Fatalf("handshakes = %d, want 4", attempts.Load())
@@ -360,13 +374,54 @@ func TestTLSVersionsSNIAndPacing(t *testing.T) {
 	if len(got.Accepted) == 0 {
 		t.Fatal("no version accepted")
 	}
-	if attempts != 4 {
-		t.Fatalf("BeforeHandshake calls = %d, want 4", attempts)
+	if attempts != 5 {
+		t.Fatalf("BeforeHandshake calls = %d, want 5", attempts)
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	if sni != "sni.example.com" {
 		t.Fatalf("SNI = %q, want sni.example.com", sni)
+	}
+}
+
+// Source: issue #16; the ALPN handshake offers h2 and http/1.1 and reports the
+// protocol the server negotiates, or none when the server negotiates none.
+func TestTLSVersionsALPNNegotiated(t *testing.T) {
+	tests := []struct {
+		name   string
+		enable bool
+		protos []string
+		want   string
+	}{
+		{"http/2 enabled", true, nil, "h2"},
+		{"http/1.1 only", false, nil, "http/1.1"},
+		{"no ALPN", false, []string{}, "none"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var hits atomic.Int32
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				hits.Add(1)
+			}))
+			server.EnableHTTP2 = test.enable
+			server.TLS = &tls.Config{NextProtos: test.protos}
+			server.StartTLS()
+			t.Cleanup(server.Close)
+			got, err := TLSVersions(context.Background(), TLSVersionsRequest{
+				Endpoint: endpointOf(t, server.Listener.Addr().String()),
+				SNI:      "api.example.com",
+				Timeout:  5 * time.Second,
+			})
+			if err != nil {
+				t.Fatalf("TLSVersions: %v", err)
+			}
+			if got.ALPNNegotiated != test.want {
+				t.Fatalf("ALPN = %q, want %q", got.ALPNNegotiated, test.want)
+			}
+			if hits.Load() != 0 {
+				t.Fatalf("server received %d HTTP requests, want 0", hits.Load())
+			}
+		})
 	}
 }
 
@@ -379,5 +434,25 @@ func TestTLSVersionsInvalidSNI(t *testing.T) {
 	var diagnostic *diag.Error
 	if !errors.As(err, &diagnostic) || diagnostic.Diagnostic.Code != diag.CodeInvalidFlag {
 		t.Fatalf("err = %v, want VAR-CFG-0001", err)
+	}
+}
+
+// A server that stops at TLS 1.1 still completes the ALPN handshake: it starts
+// at the lowest accepted version, so the accepted set is not lost.
+func TestTLSVersionsALPNOnLegacyOnlyServer(t *testing.T) {
+	server := tlsVersionServer(t, tls.VersionTLS10, tls.VersionTLS11, http.NotFoundHandler())
+	got, err := TLSVersions(context.Background(), TLSVersionsRequest{
+		Endpoint: endpointOf(t, server.Listener.Addr().String()),
+		SNI:      "api.example.com",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("TLSVersions: %v", err)
+	}
+	if strings.Join(got.Accepted, ",") != "TLS1.0,TLS1.1" {
+		t.Fatalf("accepted = %v, want TLS1.0 and TLS1.1", got.Accepted)
+	}
+	if got.ALPNNegotiated != "http/1.1" {
+		t.Fatalf("ALPN = %q, want http/1.1", got.ALPNNegotiated)
 	}
 }

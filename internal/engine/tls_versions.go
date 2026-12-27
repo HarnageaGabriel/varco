@@ -17,6 +17,10 @@ import (
 // handshake counts as one request against the rate limit and the budget.
 var tlsVersionNames = []string{"TLS1.0", "TLS1.1", "TLS1.2", "TLS1.3"}
 
+// alpnHandshakeName is the dry-run method name of the extra ALPN handshake,
+// which counts as one more request per (endpoint, SNI) key.
+const alpnHandshakeName = "ALPN"
+
 // TLSVersionsFunc sends one handshake-only TLS protocol version probe.
 type TLSVersionsFunc func(context.Context, probe.TLSVersionsRequest) (result.TLSVersions, error)
 

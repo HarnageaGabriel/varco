@@ -15,6 +15,7 @@
 | [VAR-CMP-0007](VAR-CMP-0007.md) | info | Cookie attributes differ |
 | [VAR-CMP-0008](VAR-CMP-0008.md) | info | One endpoint failed the probe |
 | [VAR-CMP-0009](VAR-CMP-0009.md) | info | TLS versions accepted differ |
+| [VAR-CMP-0010](VAR-CMP-0010.md) | info | ALPN protocol negotiated differs |
 | [VAR-NET-0001](VAR-NET-0001.md) | error | Endpoint unreachable |
 | [VAR-PLAN-0001](VAR-PLAN-0001.md) | warning | Annotation not testable |
 | [VAR-PLAN-0002](VAR-PLAN-0002.md) | warning | Regex sample not derivable |

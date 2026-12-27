@@ -38,16 +38,18 @@ type TLSVersionsRequest struct {
 }
 
 // TLSVersions opens one connection per TLS protocol version (1.0, 1.1, 1.2 and
-// 1.3) and records which versions the endpoint accepted, without sending any
-// HTTP request. SNI handling, InsecureSkipVerify and the dial timeout match Do.
-// A version counts as refused only when the server answers the ClientHello
-// with a TLS alert that means refusal (protocol_version, handshake_failure,
-// insufficient_security or illegal_parameter). When every version is refused
-// that way the result carries the empty accepted set and a short classified
-// refusal reason, with a nil error. Any other handshake failure (timeout,
-// connection reset or close, dial error, a non-TLS peer, another alert) makes
-// the check inconclusive: TLSVersions returns no set and an error whose text is
-// only the classified short reason.
+// 1.3) and records which versions the endpoint accepted, plus one more
+// handshake offering ALPN ["h2", "http/1.1"] that records the negotiated
+// protocol ("h2", "http/1.1" or "none"), without sending any HTTP request. SNI
+// handling, InsecureSkipVerify and the dial timeout match Do. A version counts
+// as refused only when the server answers the ClientHello with a TLS alert that
+// means refusal (protocol_version, handshake_failure, insufficient_security or
+// illegal_parameter). When every version is refused that way the result carries
+// the empty accepted set and a short classified refusal reason, with a nil
+// error. Any other handshake failure (timeout, connection reset or close, dial
+// error, a non-TLS peer, another alert) on any handshake, including the ALPN
+// one, makes the check inconclusive: TLSVersions returns no result and an error
+// whose text is only the classified short reason.
 func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVersions, error) {
 	if !ValidWireSNI(request.SNI) {
 		return result.TLSVersions{}, diagnosticError(diag.CodeInvalidFlag, fmt.Sprintf("invalid TLS SNI server name (length %d)", len(request.SNI)), nil)
@@ -56,6 +58,7 @@ func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVer
 		request.Timeout = defaultTimeout
 	}
 	accepted := make([]string, 0, len(tlsProtocolVersions))
+	var lowestAccepted uint16
 	var refusalErr error
 	for _, candidate := range tlsProtocolVersions {
 		if request.BeforeHandshake != nil {
@@ -65,6 +68,9 @@ func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVer
 		}
 		err := handshakeTLSVersion(ctx, request.Endpoint, request.SNI, candidate.version, request.Timeout)
 		if err == nil {
+			if lowestAccepted == 0 {
+				lowestAccepted = candidate.version
+			}
 			accepted = append(accepted, candidate.name)
 			continue
 		}
@@ -78,10 +84,24 @@ func TLSVersions(ctx context.Context, request TLSVersionsRequest) (result.TLSVer
 			refusalErr = err
 		}
 	}
-	if len(accepted) == 0 {
-		return result.TLSVersions{Accepted: accepted, Refusal: classifyTLSRefusal(refusalErr)}, nil
+	// No version accepted: no handshake can complete, so no protocol is
+	// negotiated and the extra handshake is skipped.
+	if lowestAccepted == 0 {
+		return result.TLSVersions{Accepted: accepted, Refusal: classifyTLSRefusal(refusalErr), ALPNNegotiated: "none"}, nil
 	}
-	return result.TLSVersions{Accepted: accepted}, nil
+	if request.BeforeHandshake != nil {
+		if err := request.BeforeHandshake(ctx); err != nil {
+			return result.TLSVersions{}, err
+		}
+	}
+	alpn, err := handshakeALPN(ctx, request.Endpoint, request.SNI, lowestAccepted, request.Timeout)
+	if err != nil {
+		if ctx.Err() != nil {
+			return result.TLSVersions{}, ctx.Err()
+		}
+		return result.TLSVersions{}, &tlsVersionProbeError{reason: classifyTLSRefusal(err), cause: err}
+	}
+	return result.TLSVersions{Accepted: accepted, ALPNNegotiated: alpn}, nil
 }
 
 const (
@@ -143,12 +163,39 @@ func (e *tlsVersionProbeError) Error() string { return e.reason }
 func (e *tlsVersionProbeError) Unwrap() error { return e.cause }
 
 func handshakeTLSVersion(ctx context.Context, target endpoint.Endpoint, sni string, version uint16, timeout time.Duration) error {
+	_, err := dialTLSHandshake(ctx, target, timeout, func() *tls.Config {
+		return probeTLSConfig(sni, version, version)
+	})
+	return err
+}
+
+// handshakeALPN offers h2 and http/1.1 on a handshake that allows every
+// version from minVersion (the lowest version the endpoint accepted, so a
+// legacy-only server still completes it) and reports the negotiated protocol,
+// or "none" when the server negotiates none. Any handshake failure is an
+// error; only a completed handshake is a result.
+func handshakeALPN(ctx context.Context, target endpoint.Endpoint, sni string, minVersion uint16, timeout time.Duration) (string, error) {
+	state, err := dialTLSHandshake(ctx, target, timeout, func() *tls.Config {
+		config := probeTLSConfig(sni, minVersion, 0)
+		config.NextProtos = []string{"h2", "http/1.1"}
+		return config
+	})
+	if err != nil {
+		return "", err
+	}
+	if state.NegotiatedProtocol == "" {
+		return "none", nil
+	}
+	return state.NegotiatedProtocol, nil
+}
+
+func dialTLSHandshake(ctx context.Context, target endpoint.Endpoint, timeout time.Duration, config func() *tls.Config) (tls.ConnectionState, error) {
 	attemptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(attemptCtx, "tcp", target.String())
 	if err != nil {
-		return ioFailure(attemptCtx, target.String(), "", err)
+		return tls.ConnectionState{}, ioFailure(attemptCtx, target.String(), "", err)
 	}
 	defer func() { _ = conn.Close() }()
 	stop := context.AfterFunc(attemptCtx, func() {
@@ -160,11 +207,11 @@ func handshakeTLSVersion(ctx context.Context, target endpoint.Endpoint, sni stri
 	if deadline, ok := attemptCtx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
-	tlsConn := tls.Client(conn, probeTLSConfig(sni, version, version))
+	tlsConn := tls.Client(conn, config())
 	if err := tlsConn.HandshakeContext(attemptCtx); err != nil {
-		return ioFailure(attemptCtx, target.String(), "tls handshake", err)
+		return tls.ConnectionState{}, ioFailure(attemptCtx, target.String(), "tls handshake", err)
 	}
-	return nil
+	return tlsConn.ConnectionState(), nil
 }
 
 // classifyTLSRefusal reduces a failed handshake to a short reason; raw error
