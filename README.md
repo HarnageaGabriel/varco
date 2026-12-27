@@ -126,7 +126,7 @@ It is not yet on Homebrew or Krew.
 |---|---|
 | `varco diff` | Implemented: status, `Location`, security, CORS and cache headers, TLS version, certificate chain and body hash across two endpoints. |
 | `varco plan` | Implemented: reads Ingress or Gateway API manifests (`HTTPRoute`, `Gateway`) or a live cluster (`--from-cluster`, `kubectl get` only, Ingress only) and generates deterministic test cases plus unsupported findings. Planner profiles `nginx` and `generic` per [ADR 0008](docs/adr/0008-planner-profiles.md). |
-| `varco run` | Implemented: plan execution against two endpoints with a verdict per [ADR 0007](docs/adr/0007-verdict-model.md), exceptions file, per-case outcome with coverage, repeated observations (`--repeat`), body policy (`--body`), request budget (`--max-requests`), family/path filters, `--dry-run`, `--suggest-exceptions`, deterministic explanations, redaction per [ADR 0006](docs/adr/0006-redaction.md). |
+| `varco run` | Implemented: plan execution against two endpoints with a verdict per [ADR 0007](docs/adr/0007-verdict-model.md), exceptions file, per-case outcome with coverage, repeated observations (`--repeat`), body policy (`--body`), request budget (`--max-requests`), family/path filters, `--dry-run`, `--suggest-exceptions`, deterministic explanations, redaction per [ADR 0006](docs/adr/0006-redaction.md). Formats: `table`, `json`, `markdown` (for step summaries and PR comments) and `junit` (for GitLab, Jenkins and other test reporters). |
 | Releases | `v0.2.0` is published as a pre-alpha [release](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0) with checksums, per-archive SBOMs, a Sigstore bundle and a build attestation; download and verification in [install.md](docs/install.md). Not on Homebrew or Krew yet. |
 
 The output formats and flags can still change between releases.
@@ -212,7 +212,8 @@ Usage details and examples are in [usage.md](docs/usage.md).
 - [x] **M4 Production readiness, part 1** Release engineering (the release workflow produces draft releases from `v0.1.0`), planner profiles `nginx` and `generic` ([ADR 0008](docs/adr/0008-planner-profiles.md)), and read-only cluster read via kubectl get <!-- keep-version -->
 - [x] **M5 Adoption, part 1** Explanations for known ingress-nginx quirks on `DIFFERENT` cases
 - [x] **M5.5 Silent failures and Gateway API** WebSocket handshake and actual CORS cases, certificate chain and `Vary`/`Cache-Control` comparison, one-sided failures as `DIFFERENT`, zero-case runs as `INCONCLUSIVE`, Gateway API plan input (`HTTPRoute`, `Gateway`) next to Ingress, and the composite GitHub Action
-- [ ] **Open for contributors** `kind` end-to-end tests with pinned ingress-nginx and Envoy Gateway (needs Docker), TLS version range and ALPN probes, opt-in TLS security policy, a JUnit/markdown run summary, offline HTML report, CI summaries, Homebrew and krew — see the issues labelled [`good first issue`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22help+wanted%22)
+- [x] **M5.6 Reports and tooling** `varco run --format markdown` and `--format junit`, a JSON Schema for the exceptions file, and `varco completion` for bash, zsh, fish and PowerShell
+- [ ] **Open for contributors** `kind` end-to-end tests with pinned ingress-nginx and Envoy Gateway (needs Docker), TLS version range and ALPN probes, opt-in TLS security policy, offline HTML report, Homebrew and krew — see the issues labelled [`good first issue`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22help+wanted%22)
 
 Out of scope: manifest translation, shadowing production traffic, load testing
 and authenticated flows. varco only checks the answer to an anonymous request,
@@ -291,7 +292,7 @@ where the test cases come from.
 - [Run: flags, exceptions and the report](docs/run.md)
 - [Limitations: what a verdict does not prove](docs/limitations.md)
 - [Threat model](docs/threat-model.md)
-- [JSON Schemas](docs/schema/README.md)
+- [JSON Schemas (plan, run report, exceptions file)](docs/schema/README.md)
 - [CI: varco in a migration pipeline](docs/ci.md) and the [composite GitHub Action](action.yml)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Exit codes](docs/exit-codes.md)
