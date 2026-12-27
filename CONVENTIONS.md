@@ -18,7 +18,7 @@ Mandatory for every contributor, human or AI agent. Decisions behind them are in
 
 ## Diagnostics
 - Every finding has a stable `VAR-` code with a docs page under `docs/diagnostics/`.
-- Wrap errors with `%w`; never compare error strings.
+- Wrap errors with `%w`; never compare error strings. The one exception is the text of a received TLS alert in `internal/probe/tls_versions.go`, which `crypto/tls` does not export as a type (ADR 0013).
 
 ## Output
 - stderr for logs, stdout for requested output only. JSON is stable and versioned (`schema_version`). Exit codes are documented.

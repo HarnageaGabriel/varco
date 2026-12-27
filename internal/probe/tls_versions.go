@@ -104,7 +104,12 @@ func tlsRefusalAlert(err error) bool {
 		return false
 	}
 	// A remote alert from crypto/tls over net.Conn is a *net.OpError whose Err
-	// is the package's unexported alert type; it is not a tls.AlertError.
+	// is the package's unexported alert type; it is not a tls.AlertError, and
+	// the standard library exports no other way to tell which alert arrived.
+	// This is the one place the project matches an error text (an exception to
+	// CONVENTIONS.md, see ADR 0013): the tests in tls_versions_test.go run
+	// against a real crypto/tls server, so a changed alert text in a Go upgrade
+	// fails them instead of silently turning refusals into inconclusive runs.
 	var opErr *net.OpError
 	if errors.As(err, &opErr) && opErr.Op == "remote error" && opErr.Err != nil {
 		switch opErr.Err.Error() {

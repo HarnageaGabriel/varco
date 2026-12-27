@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/HarnageaGabriel/varco/internal/diag"
+	"github.com/HarnageaGabriel/varco/internal/endpoint"
 	"github.com/HarnageaGabriel/varco/internal/model"
 	"github.com/HarnageaGabriel/varco/internal/policy"
 	"github.com/HarnageaGabriel/varco/internal/probe"
@@ -405,5 +406,23 @@ func TestDryRunTLSVersionEmptySNIKey(t *testing.T) {
 		if !lines[want] {
 			t.Fatalf("dry run is missing %q", want)
 		}
+	}
+}
+
+func TestTLSVersionKeyFollowsTheServerNameOnTheWire(t *testing.T) {
+	target, err := endpoint.Parse("192.0.2.1", 443)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := [][2]string{{"", "127.0.0.1"}, {"api.example.com.", "api.example.com"}, {"", "2001:db8::1"}}
+	for _, pair := range same {
+		first := tlsVersionKeyFor(target, model.ProbeCase{SNI: pair[0]})
+		second := tlsVersionKeyFor(target, model.ProbeCase{SNI: pair[1]})
+		if first != second {
+			t.Errorf("SNI %q and %q should share a key: %#v %#v", pair[0], pair[1], first, second)
+		}
+	}
+	if tlsVersionKeyFor(target, model.ProbeCase{SNI: "a.example.com"}) == tlsVersionKeyFor(target, model.ProbeCase{SNI: "b.example.com"}) {
+		t.Error("different server names must not share a key")
 	}
 }

@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,8 +42,14 @@ func tlsVersionSNI(item model.ProbeCase) string {
 	return item.SNI
 }
 
+// tlsVersionKeyFor keys a check by what goes on the wire: crypto/tls sends no
+// server name for an IP literal and drops one trailing dot, so the key does too.
 func tlsVersionKeyFor(target endpoint.Endpoint, item model.ProbeCase) tlsVersionKey {
-	return tlsVersionKey{Endpoint: target.String(), ServerName: tlsVersionSNI(item)}
+	name := strings.TrimSuffix(tlsVersionSNI(item), ".")
+	if net.ParseIP(name) != nil {
+		name = ""
+	}
+	return tlsVersionKey{Endpoint: target.String(), ServerName: name}
 }
 
 // pendingTLSVersionChecks returns the https endpoint checks of a case that the
