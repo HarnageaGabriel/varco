@@ -53,6 +53,10 @@ stored in the repository.
    consecutive non-blank lines; each list item starts a new paragraph.
    It touches no other file: `CHANGELOG.md`, the ADRs and
    the release notes stay as they are. Review the diff and commit it.
+   The script does not check the reproducibility sentence in
+   [install.md](install.md): run `scripts/verify-reproducible.sh` on the
+   published archives with the Go version they record and update the version
+   in that sentence by hand.
    `sh scripts/test-update-release-docs.sh` runs the script against the
    fixtures in `scripts/testdata/release-docs/`.
 

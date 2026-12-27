@@ -3,7 +3,7 @@
 Varco compares two ingress controllers before a migration goes live. The
 example workflow in
 [examples/github-actions/varco-compare.yml](../examples/github-actions/varco-compare.yml)
-runs the published `v0.1.4` release in a GitHub Actions job: it verifies the
+runs the published `v0.2.0` release in a GitHub Actions job: it verifies the
 release artifacts, plans the probes from the manifests in the repository,
 compares the two endpoints, publishes the report and gates the job on the
 verdict.
@@ -37,7 +37,7 @@ verify its attestation, reads no other secret and writes no credential.
 | `new` | required | New endpoint address (`IP`, or `IP:port`). |
 | `manifests` | `manifests` | Path to the Ingress manifests the plan is derived from. |
 | `exceptions` | `varco/exceptions.yaml` | Path to the accepted-difference policy file. |
-| `version` | `v0.1.4` | The pinned varco release tag to download and verify. |
+| `version` | `v0.2.0` | The pinned varco release tag to download and verify. |
 | `allow-inconclusive` | `false` | Opt in to passing the gate on `INCONCLUSIVE`. |
 | `token` | the job's `GITHUB_TOKEN` | Token for the release download and attestation. |
 
@@ -90,7 +90,7 @@ contains `action.yml`, not by `./` as the in-repository example does.
 
 | Step | What it does |
 |---|---|
-| Download | `gh release download v0.1.4` fetches `varco_0.1.4_linux_amd64.tar.gz` and `checksums.txt` from the release. |
+| Download | `gh release download v0.2.0` fetches `varco_0.2.0_linux_amd64.tar.gz` and `checksums.txt` from the release. |
 | Checksum | `grep` picks the exact checksum line for the archive out of `checksums.txt` and `sha256sum -c -` verifies it; a missing line fails the job. |
 | Attestation | `gh attestation verify` checks the build provenance of the archive, pinned to the release workflow and the release tag. |
 | Extract | The archive is unpacked into `dist/` and `varco version` prints the build. |
