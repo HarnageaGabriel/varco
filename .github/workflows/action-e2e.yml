@@ -1,0 +1,138 @@
+name: Action end-to-end
+
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - .github/workflows/action-e2e.yml
+      - .github/action-e2e/**
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  equivalent:
+    name: Identical servers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the servers
+        run: |
+          sudo nohup python3 -m http.server 80 --bind 127.0.0.1 --directory .github/action-e2e/site-a >/dev/null 2>&1 &
+          sudo nohup python3 -m http.server 80 --bind 127.0.0.2 --directory .github/action-e2e/site-a >/dev/null 2>&1 &
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1/ >/dev/null && curl -fsS http://127.0.0.2/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo '::error::the local servers did not come up within 20s'
+          exit 1
+
+      - name: Run the action
+        id: compare
+        uses: ./
+        with:
+          old: 127.0.0.1
+          new: 127.0.0.2
+          manifests: .github/action-e2e/manifests
+          exceptions: .github/action-e2e/exceptions.yaml
+
+      - name: Check EQUIVALENT verdict
+        env:
+          VERDICT: ${{ steps.compare.outputs.verdict }}
+          EXIT_CODE: ${{ steps.compare.outputs.exit-code }}
+        run: |
+          if [ "$VERDICT" != "EQUIVALENT" ] || [ "$EXIT_CODE" != "0" ]; then
+            echo "::error::expected EQUIVALENT/0, got $VERDICT/$EXIT_CODE"
+            exit 1
+          fi
+
+  different:
+    name: Different servers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the servers
+        run: |
+          sudo nohup python3 -m http.server 80 --bind 127.0.0.1 --directory .github/action-e2e/site-a >/dev/null 2>&1 &
+          sudo nohup python3 -m http.server 80 --bind 127.0.0.2 --directory .github/action-e2e/site-b >/dev/null 2>&1 &
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1/ >/dev/null && curl -fsS http://127.0.0.2/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo '::error::the local servers did not come up within 20s'
+          exit 1
+
+      - name: Run the action
+        id: compare
+        uses: ./
+        continue-on-error: true
+        with:
+          old: 127.0.0.1
+          new: 127.0.0.2
+          manifests: .github/action-e2e/manifests
+          exceptions: .github/action-e2e/exceptions.yaml
+
+      - name: Check DIFFERENT verdict and expected failure
+        env:
+          VERDICT: ${{ steps.compare.outputs.verdict }}
+          EXIT_CODE: ${{ steps.compare.outputs.exit-code }}
+          OUTCOME: ${{ steps.compare.outcome }}
+        run: |
+          if [ "$VERDICT" != "DIFFERENT" ] || [ "$EXIT_CODE" != "1" ] || [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected DIFFERENT/1/failure, got $VERDICT/$EXIT_CODE/$OUTCOME"
+            exit 1
+          fi
+
+  zero-case:
+    name: Zero-case plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the action
+        id: compare
+        uses: ./
+        continue-on-error: true
+        with:
+          old: 127.0.0.1
+          new: 127.0.0.2
+          manifests: .github/action-e2e/manifests-empty
+          exceptions: .github/action-e2e/exceptions.yaml
+
+      - name: Check the action failed on the zero-case plan
+        env:
+          OUTCOME: ${{ steps.compare.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the action to fail on a zero-case plan, got $OUTCOME"
+            exit 1
+          fi
+          # plan.json exists only when the download, the verification and varco plan all worked.
+          if ! jq -e '.cases | length == 0' plan.json >/dev/null; then
+            echo '::error::the action failed, but not because the plan has zero cases'
+            exit 1
+          fi
