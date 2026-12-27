@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="varco" tests="3" failures="1" errors="1" skipped="0" time="0">
+  <testsuite name="api.example.com" tests="2" failures="1" errors="1" skipped="0" time="0">
+    <testcase classname="api.example.com" name="GET /cb [case-flip]" time="0">
+      <failure message="3 differences" type="DIFFERENT">VAR-CMP-0001 status: old=200 new=404
+VAR-CMP-0002 header.location: old=https://api.example.com/cb?code=REDACTED new=https://api.example.com/cb?code=REDACTED (query values differ)
+VAR-CMP-0006 body: old=sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa size=1234 truncated=false new=sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb size=1234 truncated=false</failure>
+      <system-out>accepted: exception=compression field=header.content-encoding old=gzip new=br reason=Envoy compresses differently
+accepted: exception=auto:unstable field=header.etag old=v1 new=v2 reason=unstable: differs between repeated observations of new</system-out>
+    </testcase>
+    <testcase classname="api.example.com" name="GET /cb [base]" time="0">
+      <error message="VAR-NET-0001: probe 10.0.0.2:80: dial tcp: connection refused" type="INCONCLUSIVE">VAR-NET-0001: probe 10.0.0.2:80: dial tcp: connection refused</error>
+    </testcase>
+  </testsuite>
+  <testsuite name="app.example.com" tests="1" failures="0" errors="0" skipped="0" time="0">
+    <testcase classname="app.example.com" name="GET / [base]" time="0"/>
+  </testsuite>
+</testsuites>

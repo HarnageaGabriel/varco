@@ -72,7 +72,7 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	newHTTP := flags.String("new-http", "", "new endpoint for http cases (IP:port)")
 	newHTTPS := flags.String("new-https", "", "new endpoint for https cases (IP:port)")
 	exceptions := flags.String("exceptions", "", "exceptions YAML file")
-	format := flags.String("format", "table", "table, json or markdown")
+	format := flags.String("format", "table", "table, json, markdown or junit")
 	output := flags.String("output", "", "write the report to this file (default stdout)")
 	timeout := flags.Duration("timeout", 10*time.Second, "per-request timeout")
 	rate := flags.Float64("rate", 5, "maximum requests per second to either endpoint")
@@ -108,8 +108,8 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if *planPath != "" && len(inputs) != 0 {
 		return configFailure(stderr, "use either --plan or -f, not both")
 	}
-	if *format != "table" && *format != "json" && *format != "markdown" {
-		return configFailure(stderr, "--format must be table, json or markdown")
+	if *format != "table" && *format != "json" && *format != "markdown" && *format != "junit" {
+		return configFailure(stderr, "--format must be table, json, markdown or junit")
 	}
 	if *timeout <= 0 {
 		return configFailure(stderr, "--timeout must be positive")
@@ -610,6 +610,8 @@ func writeRunReportTo(format string, runReport model.RunReport, options report.O
 		return report.RunJSON(writer, runReport, options)
 	case "markdown":
 		return report.RunMarkdown(writer, runReport, options)
+	case "junit":
+		return report.RunJUnit(writer, runReport, options)
 	default:
 		return report.RunTable(writer, runReport, options)
 	}
