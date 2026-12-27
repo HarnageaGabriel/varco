@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -33,6 +34,8 @@ import (
 
 // runMethods are the only methods a plan may contain (ADR 0003).
 var runMethods = map[string]bool{"GET": true, "HEAD": true, "OPTIONS": true}
+
+var runFormats = []string{"table", "json", "markdown", "junit"}
 
 // RunNow reports the run start instant. It is a variable so a test can inject
 // a fake clock; production reads the single wall-clock edge (CONVENTIONS.md).
@@ -108,7 +111,7 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if *planPath != "" && len(inputs) != 0 {
 		return configFailure(stderr, "use either --plan or -f, not both")
 	}
-	if *format != "table" && *format != "json" && *format != "markdown" && *format != "junit" {
+	if !slices.Contains(runFormats, *format) {
 		return configFailure(stderr, "--format must be table, json, markdown or junit")
 	}
 	if *timeout <= 0 {

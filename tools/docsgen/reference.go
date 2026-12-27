@@ -19,7 +19,7 @@ import (
 // CLI accepts. The list is checked against the top-level help, so a new
 // subcommand cannot go undocumented: the generator fails until the command is
 // listed here.
-var referenceCommands = []string{"diff", "plan", "run", "version"}
+var referenceCommands = []string{"completion", "diff", "plan", "run", "version"}
 
 // helpCommand prints the top-level usage. It is the index of the reference,
 // so it has no page of its own.
