@@ -160,14 +160,7 @@ func handshakeTLSVersion(ctx context.Context, target endpoint.Endpoint, sni stri
 	if deadline, ok := attemptCtx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
-	tlsConfig := &tls.Config{
-		InsecureSkipVerify: true, //nolint:gosec // probes learn which protocols are accepted; they do not assert trust.
-		MinVersion:         version,
-		MaxVersion:         version,
-		ServerName:         sni,
-		NextProtos:         []string{"http/1.1"},
-	}
-	tlsConn := tls.Client(conn, tlsConfig)
+	tlsConn := tls.Client(conn, probeTLSConfig(sni, version, version))
 	if err := tlsConn.HandshakeContext(attemptCtx); err != nil {
 		return ioFailure(attemptCtx, target.String(), "tls handshake", err)
 	}
