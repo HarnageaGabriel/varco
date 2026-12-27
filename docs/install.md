@@ -1,6 +1,6 @@
 # Install and verify varco
 
-`v0.2.0` is published as a pre-alpha pre-release on the
+`v0.2.0` is published as a pre-alpha release on the
 [release page](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0).
 The commands below download and verify the signed artifacts that the release
 workflow published.
@@ -114,8 +114,8 @@ and recorded versions differ, the script prints both versions and exits 2
 before rebuilding. Exit 0 means byte-for-byte identical, and exit 1 means a
 real difference (or another verification failure) with matching toolchains.
 
-The `v0.2.0` linux/amd64 and windows/amd64 binaries record Go 1.26.11; with Go
-1.26.11 first on `PATH`, both were byte for byte identical to their rebuilds.
+The `v0.2.0` linux/amd64 and windows/amd64 binaries record Go 1.26.12; with Go
+1.26.12 first on `PATH`, both were byte for byte identical to their rebuilds.
 Use the same archive name (`varco_VERSION_os_arch.tar.gz`, `.zip` on Windows)
 as the one you downloaded. The repository keeps the line endings of its files
 at LF (`.gitattributes`), so a clone has the same bytes as the release; a

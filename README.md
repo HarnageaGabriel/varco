@@ -75,7 +75,8 @@ For a 60-second local walkthrough with no cluster, run `make demo`; see [the dem
 Exit status 0 means the two endpoints answered identically (EQUIVALENT), 1
 means at least one difference was not accepted by policy (DIFFERENT), 2 is a
 usage or configuration error, 3 means a case could not be observed
-(INCONCLUSIVE; 1 wins over 3), and 4 is an internal error. See
+(INCONCLUSIVE; a run that observed no case is INCONCLUSIVE too, and 1 wins over
+3), and 4 is an internal error. See
 [exit-codes.md](docs/exit-codes.md) and the verdict model in
 [ADR 0007](docs/adr/0007-verdict-model.md). Known differences can be accepted
 with an exceptions file via `varco run --exceptions`; see
@@ -117,20 +118,25 @@ marked with their exception id. Sensitive values are redacted by default.
 
 ## Status
 
-varco is **pre-alpha**. `v0.2.0` is published as a
-[pre-release](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0)
-and is not marked latest. It is not yet on Homebrew or Krew.
+varco is **pre-alpha**. `v0.2.0` is published as the latest
+[release](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0).
+It is not yet on Homebrew or Krew.
 
 | Command | State |
 |---|---|
-| `varco diff` | Implemented: status, `Location`, security and CORS headers, TLS version, certificate and body hash across two endpoints. |
-| `varco plan` | Implemented: reads Ingress manifests or a live cluster (`--from-cluster`, `kubectl get` only) and generates deterministic test cases plus unsupported findings. Planner profiles `nginx` and `generic` per [ADR 0008](docs/adr/0008-planner-profiles.md). |
+| `varco diff` | Implemented: status, `Location`, security, CORS and cache headers, TLS version, certificate chain and body hash across two endpoints. |
+| `varco plan` | Implemented: reads Ingress or Gateway API manifests (`HTTPRoute`, `Gateway`) or a live cluster (`--from-cluster`, `kubectl get` only, Ingress only) and generates deterministic test cases plus unsupported findings. Planner profiles `nginx` and `generic` per [ADR 0008](docs/adr/0008-planner-profiles.md). |
 | `varco run` | Implemented: plan execution against two endpoints with a verdict per [ADR 0007](docs/adr/0007-verdict-model.md), exceptions file, per-case outcome with coverage, repeated observations (`--repeat`), body policy (`--body`), request budget (`--max-requests`), family/path filters, `--dry-run`, `--suggest-exceptions`, deterministic explanations, redaction per [ADR 0006](docs/adr/0006-redaction.md). |
-| Releases | `v0.2.0` is published as a pre-alpha [pre-release](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0) with checksums, per-archive SBOMs, a Sigstore bundle and a build attestation; download and verification in [install.md](docs/install.md). Not on Homebrew or Krew yet. |
+| Releases | `v0.2.0` is published as a pre-alpha [release](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0) with checksums, per-archive SBOMs, a Sigstore bundle and a build attestation; download and verification in [install.md](docs/install.md). Not on Homebrew or Krew yet. |
 
 The output formats and flags can still change between releases.
 
 ## How it works
+
+If you migrate with `ingress2gateway`, varco can verify the converted Gateway
+API manifests against the original Ingress ones (it never validates the
+conversion itself); see
+[ingress2gateway and varco](docs/ingress2gateway.md).
 
 ```mermaid
 flowchart LR
@@ -156,6 +162,8 @@ the Kubernetes post [Five Surprising Ingress-NGINX Behaviors](https://kubernetes
 | `dot-segments`, `double-slash` | URL normalization before matching |
 | `http-redirect` | Plain HTTP redirected to HTTPS |
 | `cors-preflight` | The `OPTIONS` preflight when `enable-cors` is set |
+| `cors-actual` | The `GET` with `Origin` on the same path when `enable-cors` is set |
+| `websocket-handshake` | The WebSocket upgrade handshake on the smallest path of each host |
 | `rewrite`, `app-root`, `redirect-annotation` | `rewrite-target`, `app-root`, `permanent-redirect` and `temporal-redirect` |
 | `default-backend`, `unmatched-route` | The controller's default backend and a request no rule catches (synthetic plan-wide cases) |
 | `head`, `host-variant` | HEAD handling (RFC 9110 section 9.3.2) and host matching (RFC 3986 section 3.2.2, RFC 9110 section 7.2): one `HEAD` request and three `Host` header variants (upper-cased, trailing dot, explicit default port with SNI kept plain) per concrete host on the smallest planned path of that host (the lexicographically smallest planned request path, so the plan does not depend on the order of the input) (synthetic plan-wide cases) |
@@ -168,15 +176,17 @@ and writes the request target byte for byte, so `/a%2Fb`, `/a/../b` and `//x`
 reach the wire unchanged. It sets `Host` and SNI independently, captures the
 TLS version and certificate without trusting them, and hashes the body.
 
-**Compare.** It compares the status code, the `Location` header, security and
-CORS headers, the TLS version, the certificate and the body hash. Volatile
-headers such as `Date` and `Server` are left out. An exceptions file marks
-accepted differences in `varco run`; see [run.md](docs/run.md).
+**Compare.** It compares the status code, the `Location` header, security, CORS
+and cache headers (`Vary` and `Cache-Control` included), the TLS version, the
+peer certificate chain and the body hash. Volatile headers such as `Date` and
+`Server` are left out. In `varco run`, a timeout or TLS handshake failure on only one
+endpoint is a `DIFFERENT` difference. An exceptions file marks accepted differences in
+`varco run`; see [run.md](docs/run.md).
 
 ## Getting started
 
 `v0.2.0` is published as a pre-alpha
-[pre-release](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0);
+[release](https://github.com/HarnageaGabriel/varco/releases/tag/v0.2.0);
 download and verify it per [install.md](docs/install.md). Building from a
 source checkout instead requires Go 1.26 or newer:
 
@@ -201,6 +211,7 @@ Usage details and examples are in [usage.md](docs/usage.md).
 - [x] **M3 `varco run`** Comparator and policy evaluator, exceptions file, default-backend and unmatched-route case families, repeated baseline observations for flaky fields, body compared on 2xx by default, request budget and path exclusion, `--dry-run` and `--suggest-exceptions`, and a JSON summary
 - [x] **M4 Production readiness, part 1** Release engineering (the release workflow produces draft releases from `v0.1.0`), planner profiles `nginx` and `generic` ([ADR 0008](docs/adr/0008-planner-profiles.md)), and read-only cluster read via kubectl get <!-- keep-version -->
 - [x] **M5 Adoption, part 1** Explanations for known ingress-nginx quirks on `DIFFERENT` cases
+- [x] **M5.5 Silent failures and Gateway API** WebSocket handshake and actual CORS cases, certificate chain and `Vary`/`Cache-Control` comparison, one-sided failures as `DIFFERENT`, zero-case runs as `INCONCLUSIVE`, Gateway API plan input (`HTTPRoute`, `Gateway`) next to Ingress, and the composite GitHub Action
 - [ ] **Open for contributors** `kind` end-to-end tests with pinned ingress-nginx and Envoy Gateway (needs Docker), TLS version range and ALPN probes, opt-in TLS security policy, a JUnit/markdown run summary, offline HTML report, CI summaries, Homebrew and krew — see the issues labelled [`good first issue`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22help+wanted%22)
 
 Out of scope: manifest translation, shadowing production traffic, load testing
@@ -215,7 +226,7 @@ for example a 401 or a redirect to a login page.
 - **No telemetry.** varco contacts only the endpoints you name; no external service, no metrics.
 - **Reporting.** Vulnerabilities go through the process in [SECURITY.md](SECURITY.md).
 
-`v0.2.0` is published as a pre-alpha pre-release: GoReleaser archives with
+`v0.2.0` is published as a pre-alpha release: GoReleaser archives with
 per-archive SBOMs, `checksums.txt` covered by a Sigstore bundle and a GitHub
 build attestation. Verify downloads per [install.md](docs/install.md).
 Homebrew and Krew are not available yet.
@@ -276,11 +287,12 @@ where the test cases come from.
 - [Cookbook: cutover rehearsal](docs/cookbook.md)
 - [Command reference](docs/reference/README.md)
 - [Plan: case families and findings](docs/plan.md)
+- [ingress2gateway and varco](docs/ingress2gateway.md)
 - [Run: flags, exceptions and the report](docs/run.md)
 - [Limitations: what a verdict does not prove](docs/limitations.md)
 - [Threat model](docs/threat-model.md)
 - [JSON Schemas](docs/schema/README.md)
-- [CI: varco in a migration pipeline](docs/ci.md)
+- [CI: varco in a migration pipeline](docs/ci.md) and the [composite GitHub Action](action.yml)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Exit codes](docs/exit-codes.md)
 - [Diagnostic codes](docs/diagnostics/README.md)
