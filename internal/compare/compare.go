@@ -116,6 +116,7 @@ func Results(path string, oldResult, newResult result.Result, ignoreHeaders []st
 	add(diag.CodeCompareTLSVersions, "tls.versions-accepted",
 		tlsVersionsOnly(oldResult.TLSVersionsAccepted, newResult.TLSVersionsAccepted),
 		tlsVersionsOnly(newResult.TLSVersionsAccepted, oldResult.TLSVersionsAccepted))
+	add(diag.CodeCompareALPN, "alpn.negotiated", oldResult.ALPNNegotiated, newResult.ALPNNegotiated)
 	compareCertificate(add, oldResult.Certificate, newResult.Certificate)
 	if compareBody(bodyPolicy, oldResult, newResult) {
 		oldBody := fmt.Sprintf("sha256=%s size=%d truncated=%t", oldResult.BodySHA256, oldResult.BodySize, oldResult.Truncated)

@@ -214,7 +214,7 @@ Usage details and examples are in [usage.md](docs/usage.md).
 - [x] **M5 Adoption, part 1** Explanations for known ingress-nginx quirks on `DIFFERENT` cases
 - [x] **M5.5 Silent failures and Gateway API** WebSocket handshake and actual CORS cases, certificate chain and `Vary`/`Cache-Control` comparison, one-sided failures as `DIFFERENT`, zero-case runs as `INCONCLUSIVE`, Gateway API plan input (`HTTPRoute`, `Gateway`) next to Ingress, and the composite GitHub Action
 - [x] **M5.6 Reports and tooling** `varco run --format markdown` and `--format junit`, a JSON Schema for the exceptions file, and `varco completion` for bash, zsh, fish and PowerShell
-- [ ] **Open for contributors** `kind` end-to-end tests with pinned ingress-nginx and Envoy Gateway (needs Docker), ALPN probes, opt-in TLS security policy, offline HTML report, Homebrew and krew — see the issues labelled [`good first issue`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22help+wanted%22)
+- [ ] **Open for contributors** `kind` end-to-end tests with pinned ingress-nginx and Envoy Gateway (needs Docker), HTTP/2 requests, opt-in TLS security policy, offline HTML report, Homebrew and krew — see the issues labelled [`good first issue`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/HarnageaGabriel/varco/issues?q=is%3Aopen+label%3A%22help+wanted%22)
 
 Out of scope: manifest translation, shadowing production traffic, load testing
 and authenticated flows. varco only checks the answer to an anonymous request,

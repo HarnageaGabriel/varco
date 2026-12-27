@@ -39,6 +39,8 @@ const (
 	// CodeCompareTLSVersions reports different sets of accepted TLS protocol
 	// versions.
 	CodeCompareTLSVersions Code = "VAR-CMP-0009"
+	// CodeCompareALPN reports a different ALPN protocol negotiated.
+	CodeCompareALPN Code = "VAR-CMP-0010"
 	// CodePlanAnnotationNotTestable reports an annotation varco cannot test black-box.
 	CodePlanAnnotationNotTestable Code = "VAR-PLAN-0001"
 	// CodePlanRegexSample reports a regex path varco cannot sample.
@@ -153,6 +155,7 @@ func List() []Entry {
 		{Code: CodeCompareCookie, Area: "CMP", Title: "Cookie attributes differ", Severity: SeverityInfo, Description: "The endpoints set different cookie names or cookie security and scope attributes. Cookie values are never compared or reported.", Remediation: "Align the Set-Cookie attributes, or confirm that the difference is expected."},
 		{Code: CodeCompareProbe, Area: "CMP", Title: "One endpoint failed the probe", Severity: SeverityInfo, Description: "One endpoint answered the request while the other failed with a timeout or a TLS handshake error. The difference field is probe.timeout or probe.handshake.", Remediation: "Confirm that the failing endpoint should answer this request: check its network reachability, timeout budget and TLS configuration."},
 		{Code: CodeCompareTLSVersions, Area: "CMP", Title: "TLS versions accepted differ", Severity: SeverityInfo, Description: "The endpoints accepted different sets of TLS protocol versions in a handshake-only probe. The difference field is tls.versions-accepted and names versions only the old or only the new endpoint accepts.", Remediation: "Review the TLS protocol version policy on both endpoints, or accept the difference explicitly in an exceptions file when dropping or adding a version is intended."},
+		{Code: CodeCompareALPN, Area: "CMP", Title: "ALPN protocol negotiated differs", Severity: SeverityInfo, Description: "The endpoints negotiated different ALPN protocols in a handshake-only probe offering h2 and http/1.1 (or none). The difference field is alpn.negotiated.", Remediation: "Review the HTTP/2 and ALPN configuration on both endpoints, or accept the difference explicitly in an exceptions file when the change is intended."},
 		{Code: CodeInvalidFlag, Area: "CFG", Title: "Invalid flag", Severity: SeverityError, Description: "A command-line flag is unknown or has an invalid value.", Remediation: "Correct the flag name or value and retry."},
 		{Code: CodeExceptionsFile, Area: "CFG", Title: "Invalid exceptions file", Severity: SeverityError, Description: "The --exceptions file cannot be parsed, uses an unsupported version, or defines an exception with a missing id, a duplicate id, a missing reason, an invalid date, or an invalid glob.", Remediation: "Fix the exceptions file and retry; see docs/run.md for the schema."},
 		{Code: CodeEndpointUnreachable, Area: "NET", Title: "Endpoint unreachable", Severity: SeverityError, Description: "The probe could not connect to the configured endpoint.", Remediation: "Verify the endpoint address, port, and network reachability."},

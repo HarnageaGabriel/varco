@@ -31,10 +31,12 @@ type Certificate struct {
 
 // TLSVersions is what one handshake-only probe observed: the ordered TLS
 // protocol versions the endpoint accepted, or a short classified refusal reason
-// when it accepted none. Raw handshake error text never goes here.
+// when it accepted none, and the ALPN protocol negotiated by a separate
+// handshake (h2, http/1.1 or none). Raw handshake error text never goes here.
 type TLSVersions struct {
-	Accepted []string `json:"tls_versions_accepted"`
-	Refusal  string   `json:"tls_versions_refusal,omitempty"`
+	Accepted       []string `json:"tls_versions_accepted"`
+	Refusal        string   `json:"tls_versions_refusal,omitempty"`
+	ALPNNegotiated string   `json:"alpn_negotiated,omitempty"`
 }
 
 // Result is the captured response from one probe.
@@ -43,6 +45,7 @@ type Result struct {
 	Headers             []Header     `json:"headers"`
 	TLSVersion          string       `json:"tls_version,omitempty"`
 	TLSVersionsAccepted []string     `json:"tls_versions_accepted,omitempty"`
+	ALPNNegotiated      string       `json:"alpn_negotiated,omitempty"`
 	CipherSuite         string       `json:"cipher_suite,omitempty"`
 	ALPN                string       `json:"alpn,omitempty"`
 	Certificate         *Certificate `json:"certificate,omitempty"`
